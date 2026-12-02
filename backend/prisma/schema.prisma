@@ -1,0 +1,603 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS MÉTIER — ECOLE_AI (BACKLOG v0.2 + RÉUNIONS 09/11 & 20/11)
+// ============================================================================
+
+enum UserRole {
+  SUPER_ADMIN
+  DIRECTION
+  ADMIN
+  VIE_SCOLAIRE
+  PROF
+  ETUDIANT
+  PARENT
+}
+
+enum TrainingType {
+  INITIALE
+  CONTINUE
+  SOUTIEN
+}
+
+enum OfferKind {
+  UNITE
+  PACKAGE
+  ABONNEMENT
+}
+
+enum UnitFormat {
+  COURS
+  COURS_TD
+  TD
+  TP
+  ATELIER
+  STAGE_INTENSIF
+  EXAMEN_BLANC
+  COURS_PARTICULIER
+}
+
+enum DurationType {
+  ANNEE
+  SEMESTRE
+  TRIMESTRE
+  MENSUEL
+  HEBDO
+  JOURNEE
+  SEANCE
+  CARNET
+}
+
+enum OfferStatus {
+  ACTIF
+  ARCHIVE
+  BROUILLON
+}
+
+enum InscriptionStatus {
+  PEDAGOGIQUE_EN_COURS
+  EN_ATTENTE_PAIEMENT
+  EN_ATTENTE_VALIDATION
+  VALIDEE
+  REFUSEE
+}
+
+// Matrice des 4 statuts d'autorisation (Réunion 09/11 & F02.5/F02.6)
+enum AccessStatus {
+  VALIDE_AUTORISE
+  VALIDE_NON_AUTORISE
+  NON_VALIDE_AUTORISE
+  NON_VALIDE_NON_AUTORISE
+}
+
+enum PaymentMode {
+  COMPTANT
+  ECHEANCIER_2
+  ECHEANCIER_3
+  ECHEANCIER_4
+}
+
+enum PaymentMethod {
+  ESPECES_GUICHET
+  VIREMENT
+  CHEQUE
+  CARTE
+}
+
+enum PaymentStatus {
+  EN_ATTENTE
+  PAYE
+  EN_RETARD
+  ANNULE
+}
+
+enum SessionMode {
+  PRESENTIEL
+  EN_LIGNE
+  HYBRIDE
+}
+
+enum SessionStatus {
+  SCHEDULED
+  LIVE
+  ENDED
+  CANCELLED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  RETARD
+  EXCUSE
+}
+
+// ============================================================================
+// 1. UTILISATEURS, RÔLES & AUDIT (E01, E03, E04, E15)
+// ============================================================================
+
+model Profile {
+  id                    String    @id @default(uuid())
+  pseudo                String    @unique
+  email                 String?   @unique
+  phone                 String?
+  passwordHash          String    @map("password_hash")
+  role                  UserRole  @default(ETUDIANT)
+  firstName             String    @map("first_name")
+  lastName              String    @map("last_name")
+  dateOfBirth           DateTime? @map("date_of_birth")
+  schoolOrigin          String?   @map("school_origin")
+  levelCode             String?   @map("level_code")
+  address               String?
+  emergencyContact      String?   @map("emergency_contact")
+  canStudentViewFinance Boolean   @default(false) @map("can_student_view_finance")
+  avatarUrl             String?   @map("avatar_url")
+  isActive              Boolean   @default(true) @map("is_active")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  level                 Level?    @relation(fields: [levelCode], references: [code])
+  auditLogs             AuditLog[]
+  parentRelations       ParentStudent[] @relation("ParentProfile")
+  studentRelations      ParentStudent[] @relation("StudentProfile")
+  teacherSubjects       TeacherSubject[]
+  studentEnrollments    Enrollment[]    @relation("StudentEnrollments")
+  parentEnrollments     Enrollment[]    @relation("ParentEnrollments")
+  authorizedEnrollments Enrollment[]    @relation("AuthorizedByAdmin")
+  validatedEnrollments  Enrollment[]    @relation("ValidatedByAdmin")
+  recordedPayments      PaymentSchedule[]
+  liveSessionsTaught    LiveSession[]
+  attendances           Attendance[]
+  materialsAuthored     CourseMaterial[]
+  materialViews         MaterialProgress[]
+  assignmentsTaught     Assignment[]
+  submissions           Submission[]
+  notifications         Notification[]
+  evaluationsGiven      CourseEvaluation[]
+  chatParticipants      ChatParticipant[]
+  chatMessages          ChatMessage[]
+
+  @@index([role])
+  @@index([pseudo])
+  @@map("profiles")
+}
+
+model ParentStudent {
+  id               String   @id @default(uuid())
+  parentId         String   @map("parent_id")
+  studentId        String   @map("student_id")
+  relationshipType String   @default("parent") @map("relationship_type")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  parent  Profile @relation("ParentProfile", fields: [parentId], references: [id], onDelete: Cascade)
+  student Profile @relation("StudentProfile", fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([parentId, studentId])
+  @@map("parent_students")
+}
+
+model AuditLog {
+  id             String   @id @default(uuid())
+  actorId        String?  @map("actor_id")
+  action         String
+  targetResource String?  @map("target_resource")
+  details        Json     @default("{}")
+  ipAddress      String?  @map("ip_address")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  actor Profile? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@map("audit_logs")
+}
+
+// ============================================================================
+// 2. RÉFÉRENTIEL PÉDAGOGIQUE ALGÉRIEN (E05, E06, E24)
+// ============================================================================
+
+model Level {
+  code        String  @id // Ex: 1AP..5AP, 1AM..4AM, 1AS..3AS, ADULTE
+  labelFr     String  @map("label_fr")
+  labelAr     String? @map("label_ar")
+  cycle       String  // Primaire, Moyen (BEM), Secondaire (BAC), Formation Continue
+  orderIndex  Int     @default(0) @map("order_index")
+
+  profiles    Profile[]
+  subjects    Subject[]
+  classGroups ClassGroup[]
+  offers      Offer[]
+
+  @@map("levels")
+}
+
+model Subject {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  nameAr      String?  @map("name_ar")
+  levelCode   String   @map("level_code")
+  description String?
+  isMandatory Boolean  @default(true) @map("is_mandatory")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  level           Level            @relation(fields: [levelCode], references: [code])
+  teacherSubjects TeacherSubject[]
+  offerSubjects   OfferSubject[]
+  liveSessions    LiveSession[]
+  courseMaterials CourseMaterial[]
+  assignments     Assignment[]
+  evaluations     CourseEvaluation[]
+
+  @@index([levelCode])
+  @@map("subjects")
+}
+
+model ClassGroup {
+  id           String       @id @default(uuid())
+  name         String
+  levelCode    String       @map("level_code")
+  trainingType TrainingType @default(SOUTIEN) @map("training_type")
+  academicYear String       @default("2026-2027") @map("academic_year")
+  maxCapacity  Int          @default(25) @map("max_capacity")
+  createdAt    DateTime     @default(now()) @map("created_at")
+
+  level        Level         @relation(fields: [levelCode], references: [code])
+  enrollments  Enrollment[]
+  liveSessions LiveSession[]
+
+  @@map("class_groups")
+}
+
+model TeacherSubject {
+  id        String   @id @default(uuid())
+  teacherId String   @map("teacher_id")
+  subjectId String   @map("subject_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  teacher Profile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([teacherId, subjectId])
+  @@map("teacher_subjects")
+}
+
+model Room {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  campus    String   @default("Campus Sidi Bel Abbès")
+  capacity  Int      @default(30)
+  isVirtual Boolean  @default(false) @map("is_virtual")
+
+  liveSessions LiveSession[]
+
+  @@map("rooms")
+}
+
+// ============================================================================
+// 3. CATALOGUE D'OFFRES À LA CARTE & TARIFS EN DINARS DA (E13, L7)
+// ============================================================================
+
+model Offer {
+  id              String       @id @default(uuid())
+  code            String       @unique
+  title           String
+  titleAr         String?      @map("title_ar")
+  description     String
+  trainingType    TrainingType @default(SOUTIEN) @map("training_type")
+  offerKind       OfferKind    @default(UNITE) @map("offer_kind")
+  unitFormat      UnitFormat   @default(COURS_TD) @map("unit_format")
+  durationType    DurationType @default(MENSUEL) @map("duration_type")
+  levelCode       String       @map("level_code")
+  priceDa         Int          @map("price_da") // Prix strictement en Dinars Algériens (DA)
+  originalPriceDa Int?         @map("original_price_da")
+  sessionsCount   Int          @default(4) @map("sessions_count")
+  hoursPerWeek    Float        @default(2.0) @map("hours_per_week")
+  scheduleSummary String?      @map("schedule_summary")
+  objectives      String[]     @default([])
+  recommended     Boolean      @default(false)
+  status          OfferStatus  @default(ACTIF)
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  level           Level            @relation(fields: [levelCode], references: [code])
+  offerSubjects   OfferSubject[]
+  enrollmentItems EnrollmentItem[]
+
+  @@index([levelCode, status])
+  @@index([trainingType, offerKind])
+  @@map("offers")
+}
+
+model OfferSubject {
+  id        String @id @default(uuid())
+  offerId   String @map("offer_id")
+  subjectId String @map("subject_id")
+
+  offer   Offer   @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([offerId, subjectId])
+  @@map("offer_subjects")
+}
+
+// ============================================================================
+// 4. FLUX D'INSCRIPTION, 4 STATUTS D'ACCÈS & ÉCHÉANCIERS DA (E02, E13, L8)
+// ============================================================================
+
+model Enrollment {
+  id                String            @id @default(uuid())
+  reference         String            @unique // Ex: INS-2026-0001
+  studentId         String            @map("student_id")
+  parentId          String?           @map("parent_id")
+  classGroupId      String?           @map("class_group_id")
+  inscriptionStatus InscriptionStatus @default(PEDAGOGIQUE_EN_COURS) @map("inscription_status")
+  accessStatus      AccessStatus      @default(NON_VALIDE_NON_AUTORISE) @map("access_status")
+  authorizedById    String?           @map("authorized_by_id")
+  authorizationNote String?           @map("authorization_note")
+  validatedById     String?           @map("validated_by_id")
+  validatedAt       DateTime?         @map("validated_at")
+  rejectionReason   String?           @map("rejection_reason")
+  totalAmountDa     Int               @default(0) @map("total_amount_da")
+  paymentMode       PaymentMode       @default(COMPTANT) @map("payment_mode")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  student      Profile              @relation("StudentEnrollments", fields: [studentId], references: [id], onDelete: Cascade)
+  parent       Profile?             @relation("ParentEnrollments", fields: [parentId], references: [id], onDelete: SetNull)
+  authorizedBy Profile?             @relation("AuthorizedByAdmin", fields: [authorizedById], references: [id], onDelete: SetNull)
+  validatedBy  Profile?             @relation("ValidatedByAdmin", fields: [validatedById], references: [id], onDelete: SetNull)
+  classGroup   ClassGroup?          @relation(fields: [classGroupId], references: [id], onDelete: SetNull)
+  items        EnrollmentItem[]
+  documents    EnrollmentDocument[]
+  payments     PaymentSchedule[]
+
+  @@index([studentId])
+  @@index([accessStatus])
+  @@index([inscriptionStatus])
+  @@map("enrollments")
+}
+
+model EnrollmentItem {
+  id           String @id @default(uuid())
+  enrollmentId String @map("enrollment_id")
+  offerId      String @map("offer_id")
+  unitPriceDa  Int    @map("unit_price_da")
+  quantity     Int    @default(1)
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  offer      Offer      @relation(fields: [offerId], references: [id])
+
+  @@unique([enrollmentId, offerId])
+  @@map("enrollment_items")
+}
+
+model EnrollmentDocument {
+  id           String   @id @default(uuid())
+  enrollmentId String   @map("enrollment_id")
+  docType      String   @map("doc_type") // certificat_scolarite, extrait_naissance, photo
+  fileKey      String   @map("file_key") // Clé MinIO S3
+  fileName     String   @map("file_name")
+  verified     Boolean  @default(false)
+  uploadedAt   DateTime @default(now()) @map("uploaded_at")
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+
+  @@map("enrollment_documents")
+}
+
+model PaymentSchedule {
+  id             String         @id @default(uuid())
+  enrollmentId   String         @map("enrollment_id")
+  installmentNum Int            @default(1) @map("installment_num")
+  dueDate        DateTime       @map("due_date")
+  amountDa       Int            @map("amount_da")
+  status         PaymentStatus  @default(EN_ATTENTE)
+  method         PaymentMethod?
+  paidAt         DateTime?      @map("paid_at")
+  receiptNumber  String?        @unique @map("receipt_number")
+  recordedById   String?        @map("recorded_by_id")
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  recordedBy Profile?   @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([enrollmentId, status])
+  @@map("payment_schedules")
+}
+
+// ============================================================================
+// 5. SÉANCES, PRÉSENCES, LMS, DEVOIRS & COMMUNICATION (SPRINTS 2 & 3)
+// ============================================================================
+
+model LiveSession {
+  id                 String        @id @default(uuid())
+  subjectId          String        @map("subject_id")
+  classGroupId       String?       @map("class_group_id")
+  teacherId          String        @map("teacher_id")
+  roomId             String?       @map("room_id")
+  title              String
+  sessionFormat      UnitFormat    @default(COURS_TD) @map("session_format")
+  mode               SessionMode   @default(PRESENTIEL)
+  startTime          DateTime      @map("start_time")
+  endTime            DateTime      @map("end_time")
+  roomName           String?       @unique @map("room_name")
+  status             SessionStatus @default(SCHEDULED)
+  isFlippedClassroom Boolean       @default(false) @map("is_flipped_classroom")
+  replayUrl          String?       @map("replay_url")
+  createdAt          DateTime      @default(now()) @map("created_at")
+
+  subject     Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  classGroup  ClassGroup?  @relation(fields: [classGroupId], references: [id], onDelete: SetNull)
+  teacher     Profile      @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  room        Room?        @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  attendances Attendance[]
+
+  @@map("live_sessions")
+}
+
+model Attendance {
+  id           String           @id @default(uuid())
+  sessionId    String           @map("session_id")
+  studentId    String           @map("student_id")
+  status       AttendanceStatus @default(PRESENT)
+  markedAt     DateTime         @default(now()) @map("marked_at")
+
+  session LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  student Profile     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, studentId])
+  @@map("attendance")
+}
+
+model CourseMaterial {
+  id           String   @id @default(uuid())
+  subjectId    String   @map("subject_id")
+  authorId     String?  @map("author_id")
+  title        String
+  description  String?
+  materialType String   @default("document") @map("material_type")
+  fileKey      String?  @map("file_key") // MinIO S3
+  fileName     String?  @map("file_name")
+  fileSize     Int?     @map("file_size")
+  externalUrl  String?  @map("external_url")
+  isPreSession Boolean  @default(false) @map("is_pre_session") // Classe inversée F09.7
+  isPaidExtra  Boolean  @default(false) @map("is_paid_extra")
+  extraPriceDa Int?     @map("extra_price_da")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  subject Subject            @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  author  Profile?           @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  views   MaterialProgress[]
+
+  @@map("course_materials")
+}
+
+model MaterialProgress {
+  id         String   @id @default(uuid())
+  materialId String   @map("material_id")
+  studentId  String   @map("student_id")
+  viewedAt   DateTime @default(now()) @map("viewed_at")
+
+  material CourseMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  student  Profile        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([materialId, studentId])
+  @@map("material_progress")
+}
+
+model Assignment {
+  id             String   @id @default(uuid())
+  subjectId      String   @map("subject_id")
+  teacherId      String?  @map("teacher_id")
+  title          String
+  description    String?
+  dueDate        DateTime @map("due_date")
+  attachmentKey  String?  @map("attachment_key")
+  attachmentName String?  @map("attachment_name")
+  maxPoints      Float    @default(20) @map("max_points")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  subject     Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  teacher     Profile?     @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+  submissions Submission[]
+
+  @@map("assignments")
+}
+
+model Submission {
+  id             String    @id @default(uuid())
+  assignmentId   String    @map("assignment_id")
+  studentId      String    @map("student_id")
+  fileKey        String    @map("file_key")
+  fileName       String    @map("file_name")
+  studentComment String?   @map("student_comment")
+  submittedAt    DateTime  @default(now()) @map("submitted_at")
+  grade          Float?
+  feedback       String?
+  gradedAt       DateTime? @map("graded_at")
+  status         String    @default("submitted")
+
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student    Profile    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([assignmentId, studentId])
+  @@map("submissions")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  type      String   @default("general")
+  title     String
+  message   String
+  linkUrl   String?  @map("link_url")
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model CourseEvaluation {
+  id        String   @id @default(uuid())
+  subjectId String   @map("subject_id")
+  studentId String   @map("student_id")
+  rating    Int
+  comment   String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  student Profile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([subjectId, studentId])
+  @@map("course_evaluations")
+}
+
+model ChatConversation {
+  id        String   @id @default(uuid())
+  type      String   @default("direct")
+  title     String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  participants ChatParticipant[]
+  messages     ChatMessage[]
+
+  @@map("chat_conversations")
+}
+
+model ChatParticipant {
+  id             String   @id @default(uuid())
+  conversationId String   @map("conversation_id")
+  userId         String   @map("user_id")
+  lastReadAt     DateTime @default(now()) @map("last_read_at")
+
+  conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         Profile          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@map("chat_participants")
+}
+
+model ChatMessage {
+  id             String   @id @default(uuid())
+  conversationId String   @map("conversation_id")
+  senderId       String   @map("sender_id")
+  content        String
+  attachmentKey  String?  @map("attachment_key")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       Profile          @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@map("chat_messages")
+}
+

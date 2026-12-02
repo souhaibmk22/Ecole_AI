@@ -1,0 +1,11 @@
+{
+  "name": "ecole-ai-e2e-tests",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test:e2e": "node sprint1_selenium.e2e.js"
+  },
+  "dependencies": {
+    "selenium-webdriver": "^4.27.0"
+  }
+}
