@@ -45,6 +45,15 @@
         "tsConfigPath": "apps/ms-inscription/tsconfig.app.json"
       }
     },
+    "ms-scolarite": {
+      "type": "application",
+      "root": "apps/ms-scolarite",
+      "entryFile": "main",
+      "sourceRoot": "apps/ms-scolarite/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/ms-scolarite/tsconfig.app.json"
+      }
+    },
     "common": {
       "type": "library",
       "root": "libs/common",
@@ -56,4 +65,3 @@
     }
   }
 }
-

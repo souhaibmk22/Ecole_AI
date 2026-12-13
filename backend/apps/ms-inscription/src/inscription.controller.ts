@@ -5,7 +5,7 @@ import { InscriptionService } from './inscription.service';
 
 @Controller()
 export class InscriptionController {
-  constructor(private readonly inscriptionService: InscriptionService) {}
+  constructor(private readonly inscriptionService: InscriptionService) { }
 
   @MessagePattern(INSCRIPTION_PATTERNS.CREATE_ENROLLMENT)
   createEnrollment(@Payload() payload: any) {

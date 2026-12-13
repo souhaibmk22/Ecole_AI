@@ -54,26 +54,21 @@ async function runE2E() {
     assert(bannerText.includes('NON_VALIDE_NON_AUTORISE'), 'Le statut initial doit bloquer l’accès (NON_VALIDE_NON_AUTORISE)');
     console.log('✅ Étape 3 : Inscription pédagogique validée via le tunnel 3 étapes.');
 
-    // 4. Vérification du contrôle d'accès F02.6 dans l'Espace Élève (Meriem -> VALIDE_NON_AUTORISE)
-    await driver.get(`${WEB_URL}/etudiant`);
-    await driver.wait(until.elementLocated(By.css('[data-testid="portal-student-select"]')), 10000);
-    const selectEl = await driver.findElement(By.css('[data-testid="portal-student-select"]'));
-    const optionsList = await selectEl.findElements(By.tagName('option'));
-    for (const opt of optionsList) {
-      const txt = await opt.getText();
-      if (txt.includes('taleb.meriem1')) {
-        await opt.click();
-        break;
-      }
-    }
-    await driver.sleep(600);
+    // 4. Connexion en tant qu'élève bloqué (taleb.meriem1) & vérification règle F02.6 dans l'Espace Élève
+    await driver.get(`${WEB_URL}/login`);
+    await driver.wait(until.elementLocated(By.css('[data-testid="quick-login-blocked-student"]')), 10000);
+    await driver.findElement(By.css('[data-testid="quick-login-blocked-student"]')).click();
+    await driver.wait(until.elementLocated(By.css('[data-testid="access-status-card"]')), 10000);
+    await driver.sleep(500);
     const statusCardText = await driver.findElement(By.css('[data-testid="access-status-card"]')).getText();
     assert(statusCardText.includes('ACCÈS REFUSÉ'), 'L’élève VALIDE_NON_AUTORISE doit être bloqué');
     await driver.wait(until.elementLocated(By.css('[data-testid="locked-courses-notice"]')), 5000);
     console.log('✅ Étape 4 : Règle F02.6 vérifiée — élève impayé bloqué.');
 
-    // 5. Console Admin & Caisse DA
-    await driver.get(`${WEB_URL}/admin`);
+    // 5. Déconnexion -> Connexion Admin -> Console Admin & Caisse DA
+    await driver.findElement(By.css('[data-testid="logout-btn"]')).click();
+    await driver.wait(until.elementLocated(By.css('[data-testid="quick-login-admin"]')), 10000);
+    await driver.findElement(By.css('[data-testid="quick-login-admin"]')).click();
     await driver.wait(until.elementLocated(By.css('[data-testid="admin-enrollment-INS-2026-0001"]')), 10000);
     const adminText = await driver.findElement(By.tagName('body')).getText();
     assert(adminText.includes('INS-2026-0001'), 'Les dossiers d’inscription doivent apparaître dans la console Admin');

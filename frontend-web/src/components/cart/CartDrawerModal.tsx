@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useCart, EXTRA_RESOURCES_PRICE_DA } from "@/context/CartContext";
 import { apiFetch, formatDa, PaymentMode, ProfileDto } from "@/lib/api";
+import { getSession } from "@/lib/auth";
 import Link from "next/link";
 
 export default function CartDrawerModal() {
@@ -43,10 +44,13 @@ export default function CartDrawerModal() {
 
   useEffect(() => {
     if (!isCartOpen) return;
+    const sess = getSession();
     apiFetch<ProfileDto[]>("/users?role=ETUDIANT")
       .then((list) => {
         setStudents(list);
-        if (list.length > 0 && !selectedStudentId) {
+        if (sess?.user?.role === "ETUDIANT") {
+          setSelectedStudentId(sess.user.id);
+        } else if (list.length > 0 && !selectedStudentId) {
           setSelectedStudentId(list[0].id);
         }
       })

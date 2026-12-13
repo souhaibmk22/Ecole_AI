@@ -8,5 +8,5 @@ import { CatalogueService } from './catalogue.service';
   controllers: [CatalogueController],
   providers: [CatalogueService],
 })
-export class AppModule {}
+export class AppModule { }
 

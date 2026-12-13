@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<coverage generated="1796163173721" clover="3.2.0">
-  <project timestamp="1796163173721" name="All files">
+<coverage generated="1796310385138" clover="3.2.0">
+  <project timestamp="1796310385138" name="All files">
     <metrics statements="329" coveredstatements="65" conditionals="133" coveredconditionals="25" methods="85" coveredmethods="14" elements="547" coveredelements="104" complexity="0" loc="329" ncloc="329" packages="5" files="20" classes="20"/>
     <package name="apps.api-gateway.src">
       <metrics statements="91" coveredstatements="0" conditionals="30" coveredconditionals="0" methods="26" coveredmethods="0"/>

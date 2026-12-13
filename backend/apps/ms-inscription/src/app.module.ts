@@ -8,5 +8,5 @@ import { InscriptionService } from './inscription.service';
   controllers: [InscriptionController],
   providers: [InscriptionService],
 })
-export class AppModule {}
+export class AppModule { }
 

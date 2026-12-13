@@ -5,7 +5,7 @@ import { CatalogueService } from './catalogue.service';
 
 @Controller()
 export class CatalogueController {
-  constructor(private readonly catalogueService: CatalogueService) {}
+  constructor(private readonly catalogueService: CatalogueService) { }
 
   @MessagePattern(CATALOGUE_PATTERNS.LIST_LEVELS)
   listLevels() {
@@ -30,6 +30,16 @@ export class CatalogueController {
   @MessagePattern(CATALOGUE_PATTERNS.CREATE_OFFER)
   createOffer(@Payload() payload: any) {
     return this.catalogueService.createOffer(payload);
+  }
+
+  @MessagePattern(CATALOGUE_PATTERNS.UPDATE_OFFER)
+  updateOffer(@Payload() payload: any) {
+    return this.catalogueService.updateOffer(payload);
+  }
+
+  @MessagePattern(CATALOGUE_PATTERNS.DELETE_OFFER)
+  deleteOffer(@Payload() payload: { id: string }) {
+    return this.catalogueService.deleteOffer(payload.id);
   }
 }
 

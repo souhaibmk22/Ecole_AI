@@ -11,6 +11,7 @@ npm run build
 node -r dotenv/config dist/apps/ms-auth/apps/ms-auth/src/main.js &
 node -r dotenv/config dist/apps/ms-catalogue/apps/ms-catalogue/src/main.js &
 node -r dotenv/config dist/apps/ms-inscription/apps/ms-inscription/src/main.js &
+node -r dotenv/config dist/apps/ms-scolarite/apps/ms-scolarite/src/main.js &
 node -r dotenv/config dist/apps/api-gateway/apps/api-gateway/src/main.js &
 
 echo "🌐 Démarrage du Frontend Web Next.js (http://localhost:3005)..."

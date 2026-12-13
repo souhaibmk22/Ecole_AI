@@ -17,5 +17,5 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   providers: [PrismaService],
   exports: [PrismaService],
 })
-export class PrismaModule {}
+export class PrismaModule { }
 

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { RpcException } from '@nestjs/microservices';
 import { PrismaService } from '@app/common';
-import { OfferKind, OfferStatus, TrainingType } from '@prisma/client';
+import { DurationType, OfferKind, OfferStatus, TrainingType, UnitFormat } from '@prisma/client';
 import Redis from 'ioredis';
 
 @Injectable()
@@ -15,7 +16,7 @@ export class CatalogueService {
         lazyConnect: true,
         retryStrategy: () => null,
       });
-      this.redis.on('error', () => {});
+      this.redis.on('error', () => { });
     } catch {
       this.redis = null;
     }
@@ -85,11 +86,34 @@ export class CatalogueService {
 
   async createOffer(dto: any) {
     const { subjectIds = [], ...offerFields } = dto;
+    const code = (offerFields.code || `OFF-${Date.now().toString().slice(-5)}`).trim().toUpperCase();
+
+    const exists = await this.prisma.offer.findUnique({ where: { code } });
+    if (exists) {
+      throw new RpcException({ statusCode: 409, message: `Le code offre « ${code} » existe déjà.` });
+    }
+
     const created = await this.prisma.offer.create({
       data: {
-        ...offerFields,
+        code,
+        title: (offerFields.title || '').trim(),
+        titleAr: offerFields.titleAr || null,
+        description: (offerFields.description || '').trim(),
+        trainingType: offerFields.trainingType || TrainingType.SOUTIEN,
+        offerKind: offerFields.offerKind || OfferKind.UNITE,
+        unitFormat: offerFields.unitFormat || UnitFormat.COURS_TD,
+        durationType: offerFields.durationType || DurationType.MENSUEL,
+        levelCode: offerFields.levelCode,
+        priceDa: Number(offerFields.priceDa) || 0,
+        originalPriceDa: offerFields.originalPriceDa ? Number(offerFields.originalPriceDa) : null,
+        sessionsCount: Number(offerFields.sessionsCount) || 4,
+        hoursPerWeek: Number(offerFields.hoursPerWeek) || 2,
+        scheduleSummary: offerFields.scheduleSummary || null,
+        objectives: Array.isArray(offerFields.objectives) ? offerFields.objectives : [],
+        recommended: Boolean(offerFields.recommended),
+        status: offerFields.status || OfferStatus.ACTIF,
         offerSubjects: {
-          create: subjectIds.map((subjectId: string) => ({ subjectId })),
+          create: (subjectIds || []).map((subjectId: string) => ({ subjectId })),
         },
       },
       include: {
@@ -101,6 +125,90 @@ export class CatalogueService {
       this.redis.del('catalogue:offers').catch(() => {});
     }
     return created;
+  }
+
+  async updateOffer(dto: any) {
+    const { id, subjectIds, ...fields } = dto;
+    const existing = await this.prisma.offer.findUnique({ where: { id } });
+    if (!existing) {
+      throw new RpcException({ statusCode: 404, message: 'Offre introuvable' });
+    }
+
+    if (subjectIds !== undefined) {
+      await this.prisma.offerSubject.deleteMany({ where: { offerId: id } });
+    }
+
+    const updated = await this.prisma.offer.update({
+      where: { id },
+      data: {
+        title: fields.title !== undefined ? String(fields.title).trim() : existing.title,
+        titleAr: fields.titleAr !== undefined ? fields.titleAr : existing.titleAr,
+        description:
+          fields.description !== undefined ? String(fields.description).trim() : existing.description,
+        trainingType: fields.trainingType || existing.trainingType,
+        offerKind: fields.offerKind || existing.offerKind,
+        unitFormat: fields.unitFormat || existing.unitFormat,
+        durationType: fields.durationType || existing.durationType,
+        levelCode: fields.levelCode || existing.levelCode,
+        priceDa: fields.priceDa !== undefined ? Number(fields.priceDa) : existing.priceDa,
+        originalPriceDa:
+          fields.originalPriceDa !== undefined
+            ? fields.originalPriceDa
+              ? Number(fields.originalPriceDa)
+              : null
+            : existing.originalPriceDa,
+        sessionsCount:
+          fields.sessionsCount !== undefined ? Number(fields.sessionsCount) : existing.sessionsCount,
+        hoursPerWeek:
+          fields.hoursPerWeek !== undefined ? Number(fields.hoursPerWeek) : existing.hoursPerWeek,
+        scheduleSummary:
+          fields.scheduleSummary !== undefined ? fields.scheduleSummary : existing.scheduleSummary,
+        objectives: Array.isArray(fields.objectives) ? fields.objectives : existing.objectives,
+        recommended:
+          fields.recommended !== undefined ? Boolean(fields.recommended) : existing.recommended,
+        status: fields.status || existing.status,
+        ...(subjectIds !== undefined
+          ? {
+              offerSubjects: {
+                create: (subjectIds || []).map((subjectId: string) => ({ subjectId })),
+              },
+            }
+          : {}),
+      },
+      include: {
+        level: true,
+        offerSubjects: { include: { subject: true } },
+      },
+    });
+
+    if (this.redis) {
+      this.redis.del('catalogue:offers').catch(() => {});
+    }
+    return updated;
+  }
+
+  async deleteOffer(id: string) {
+    const existing = await this.prisma.offer.findUnique({
+      where: { id },
+      include: { _count: { select: { enrollmentItems: true } } },
+    });
+    if (!existing) {
+      throw new RpcException({ statusCode: 404, message: 'Offre introuvable' });
+    }
+
+    if (existing._count.enrollmentItems > 0) {
+      await this.prisma.offer.update({
+        where: { id },
+        data: { status: OfferStatus.ARCHIVE },
+      });
+      return { deleted: false, archived: true, id };
+    }
+
+    await this.prisma.offer.delete({ where: { id } });
+    if (this.redis) {
+      this.redis.del('catalogue:offers').catch(() => {});
+    }
+    return { deleted: true, archived: false, id };
   }
 }
 

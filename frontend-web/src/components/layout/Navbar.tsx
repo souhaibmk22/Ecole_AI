@@ -106,19 +106,20 @@ export default function Navbar() {
           </button>
 
           <Link
-            href="/etudiant"
-            className="px-4 py-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-all"
+            data-testid="navbar-login-btn"
+            href="/login"
+            className="px-4 py-2 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all"
           >
-            <User className="w-3.5 h-3.5 text-blue-600" />
-            <span>Espace Élève</span>
+            <User className="w-3.5 h-3.5 text-teal-400" />
+            <span>Se connecter</span>
           </Link>
 
           <Link
             href="/admin"
-            className="px-4 py-2 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all"
+            className="px-4 py-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-all"
           >
-            <Shield className="w-3.5 h-3.5 text-teal-400" />
-            <span>Caisse &amp; Admin</span>
+            <Shield className="w-3.5 h-3.5 text-blue-600" />
+            <span>Caisse DA</span>
           </Link>
         </div>
 

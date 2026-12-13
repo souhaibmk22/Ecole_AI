@@ -16,7 +16,7 @@ import {
 
 @Injectable()
 export class InscriptionService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   /**
    * Étape 1 (L8) : Inscription pédagogique (Validation du panier d'offres en DA)

@@ -1,0 +1,134 @@
+import { Controller } from '@nestjs/common';
+import { MessagePattern, Payload } from '@nestjs/microservices';
+import { SCOLARITE_PATTERNS } from '@app/common';
+import { ScolariteService } from './scolarite.service';
+
+@Controller()
+export class ScolariteController {
+  constructor(private readonly scolariteService: ScolariteService) {}
+
+  @MessagePattern(SCOLARITE_PATTERNS.GET_STATS)
+  getStats() {
+    return this.scolariteService.getStats();
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.LIST_CLASSES)
+  listClasses() {
+    return this.scolariteService.listClasses();
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.CREATE_CLASS)
+  createClass(@Payload() payload: any) {
+    return this.scolariteService.createClass(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.UPDATE_CLASS)
+  updateClass(@Payload() payload: any) {
+    return this.scolariteService.updateClass(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.DELETE_CLASS)
+  deleteClass(@Payload() payload: { id: string; actorId?: string }) {
+    return this.scolariteService.deleteClass(payload.id, payload.actorId);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.GET_CLASS_MEMBERS)
+  getClassMembers(@Payload() payload: { classGroupId: string }) {
+    return this.scolariteService.getClassMembers(payload.classGroupId);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.ADD_CLASS_MEMBER)
+  addClassMember(@Payload() payload: { classGroupId: string; studentId: string; actorId?: string }) {
+    return this.scolariteService.addClassMember(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.REMOVE_CLASS_MEMBER)
+  removeClassMember(@Payload() payload: { classGroupId: string; studentId: string; actorId?: string }) {
+    return this.scolariteService.removeClassMember(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.LIST_ROOMS)
+  listRooms() {
+    return this.scolariteService.listRooms();
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.LIST_TEACHER_SUBJECTS)
+  listTeacherSubjects(@Payload() payload: { teacherId?: string }) {
+    return this.scolariteService.listTeacherSubjects(payload?.teacherId);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.ASSIGN_TEACHER_SUBJECT)
+  assignTeacherSubject(@Payload() payload: { teacherId: string; subjectId: string; actorId?: string }) {
+    return this.scolariteService.assignTeacherSubject(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.REMOVE_TEACHER_SUBJECT)
+  removeTeacherSubject(@Payload() payload: { id: string; actorId?: string }) {
+    return this.scolariteService.removeTeacherSubject(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.LIST_SESSIONS)
+  listSessions(@Payload() payload: any) {
+    return this.scolariteService.listSessions(payload || {});
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.CREATE_SESSION)
+  createSession(@Payload() payload: any) {
+    return this.scolariteService.createSession(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.UPDATE_SESSION)
+  updateSession(@Payload() payload: any) {
+    return this.scolariteService.updateSession(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.DELETE_SESSION)
+  deleteSession(@Payload() payload: { id: string; actorId?: string }) {
+    return this.scolariteService.deleteSession(payload.id, payload.actorId);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.GET_SESSION_ATTENDANCE)
+  getSessionAttendance(@Payload() payload: { sessionId: string }) {
+    return this.scolariteService.getSessionAttendance(payload.sessionId);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.MARK_ATTENDANCE)
+  markAttendance(@Payload() payload: any) {
+    return this.scolariteService.markAttendance(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.MARK_TEACHER_PRESENCE)
+  markTeacherPresence(@Payload() payload: any) {
+    return this.scolariteService.markTeacherPresence(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.GET_VIE_SCOLAIRE_SUMMARY)
+  getVieScolaireSummary() {
+    return this.scolariteService.getVieScolaireSummary();
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.GET_STUDENT_ATTENDANCE)
+  getStudentAttendance(@Payload() payload: { studentId: string }) {
+    return this.scolariteService.getStudentAttendance(payload.studentId);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.GET_TEACHER_ATTENDANCE)
+  getTeacherAttendance(@Payload() payload: { teacherId: string }) {
+    return this.scolariteService.getTeacherAttendance(payload.teacherId);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.GET_ATTENDANCE_HISTORY)
+  getAttendanceHistory(@Payload() payload: any) {
+    return this.scolariteService.getAttendanceHistory(payload || {});
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.LIST_AUDIT_LOGS)
+  listAuditLogs(@Payload() payload: { limit?: number }) {
+    return this.scolariteService.listAuditLogs(payload?.limit);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.LIST_NOTIFICATIONS)
+  listNotifications(@Payload() payload: { userId: string }) {
+    return this.scolariteService.listNotifications(payload.userId);
+  }
+}

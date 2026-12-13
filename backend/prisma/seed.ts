@@ -11,6 +11,9 @@ import {
   PaymentMode,
   PaymentMethod,
   PaymentStatus,
+  SessionMode,
+  SessionStatus,
+  AttendanceStatus,
 } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 
@@ -549,7 +552,91 @@ async function main() {
     },
   });
 
-  // 8. Notification & Audit Log de démo
+  const roomK = await prisma.room.findUnique({ where: { name: 'Salle Ibn Khaldoun' } });
+  const roomA = await prisma.room.findUnique({ where: { name: 'Salle Al-Khwarizmi' } });
+  const roomJ = await prisma.room.findUnique({ where: { name: 'Classe Virtuelle Jitsi A' } });
+
+  // 8. Emploi du temps initial (Séances de cette semaine & semaine prochaine — Epic E07)
+  const now = new Date();
+  const makeSlot = (daysOffset: number, startHour: number, durationHours: number) => {
+    const start = new Date(now);
+    start.setDate(start.getDate() + daysOffset);
+    start.setHours(startHour, 0, 0, 0);
+    const end = new Date(start);
+    end.setHours(startHour + durationHours, 0, 0, 0);
+    return { start, end };
+  };
+
+  const s1 = makeSlot(1, 9, 2);
+  const s2 = makeSlot(2, 14, 2);
+  const s3 = makeSlot(3, 17, 2);
+
+  const liveMath = await prisma.liveSession.upsert({
+    where: { roomName: 'session-math-3as-suites' },
+    update: { startTime: s1.start, endTime: s1.end },
+    create: {
+      subjectId: subjectsMap['MATH-3AS'],
+      classGroupId: classBac.id,
+      teacherId: profAmine.id,
+      roomId: roomK?.id || null,
+      title: 'Mathématiques 3AS — Étude des Suites Numériques',
+      sessionFormat: UnitFormat.COURS_TD,
+      mode: SessionMode.PRESENTIEL,
+      startTime: s1.start,
+      endTime: s1.end,
+      roomName: 'session-math-3as-suites',
+      status: SessionStatus.SCHEDULED,
+      isFlippedClassroom: true,
+    },
+  });
+
+  await prisma.liveSession.upsert({
+    where: { roomName: 'session-phys-3as-cinetique' },
+    update: { startTime: s2.start, endTime: s2.end },
+    create: {
+      subjectId: subjectsMap['PHYS-3AS'],
+      classGroupId: classBac.id,
+      teacherId: profSamira.id,
+      roomId: roomA?.id || null,
+      title: 'Physique-Chimie 3AS — Cinétique & Mécanique de Newton',
+      sessionFormat: UnitFormat.COURS_TD,
+      mode: SessionMode.HYBRIDE,
+      startTime: s2.start,
+      endTime: s2.end,
+      roomName: 'session-phys-3as-cinetique',
+      status: SessionStatus.SCHEDULED,
+    },
+  });
+
+  await prisma.liveSession.upsert({
+    where: { roomName: 'session-math-3as-bac-live' },
+    update: { startTime: s3.start, endTime: s3.end },
+    create: {
+      subjectId: subjectsMap['MATH-3AS'],
+      classGroupId: classBac.id,
+      teacherId: profAmine.id,
+      roomId: roomJ?.id || null,
+      title: 'Séance Live Q&R — Annales BAC Sciences Exp.',
+      sessionFormat: UnitFormat.EXAMEN_BLANC,
+      mode: SessionMode.EN_LIGNE,
+      startTime: s3.start,
+      endTime: s3.end,
+      roomName: 'session-math-3as-bac-live',
+      status: SessionStatus.SCHEDULED,
+    },
+  });
+
+  await prisma.attendance.upsert({
+    where: { sessionId_studentId: { sessionId: liveMath.id, studentId: eleveYanis.id } },
+    update: {},
+    create: {
+      sessionId: liveMath.id,
+      studentId: eleveYanis.id,
+      status: AttendanceStatus.PRESENT,
+    },
+  });
+
+  // 9. Notification & Audit Log de démo
   await prisma.auditLog.create({
     data: {
       actorId: adminNadia.id,
@@ -559,7 +646,7 @@ async function main() {
     },
   });
 
-  console.log('✅ Seed Ecole_AI terminé avec succès (6 niveaux, 7 matières, 7 offres en DA, 4 cas statuts) !');
+  console.log('✅ Seed Ecole_AI terminé avec succès (6 niveaux, 7 matières, 7 offres en DA, 4 cas statuts, EDT 3 séances) !');
 }
 
 main()
