@@ -1,0 +1,322 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import {
+  Calendar,
+  FileCheck,
+  Award,
+  Video,
+  ArrowUpRight,
+  Sparkles,
+  BookOpen,
+  GraduationCap,
+  X,
+  FileText,
+  ChevronRight,
+  User,
+  Lightbulb,
+} from "lucide-react";
+import StatCard from "@/components/platform/StatCard";
+import ActiveOfferBanner, { StudentOfferSummary } from "@/components/platform/ActiveOfferBanner";
+
+interface EtudiantDashboardClientViewProps {
+  studentClass: any;
+  classSubjects: any[];
+  pendingAssignmentsCount: number;
+  upcomingLiveCount: number;
+  offerSummary?: StudentOfferSummary | null;
+}
+
+export default function EtudiantDashboardClientView({
+  studentClass,
+  classSubjects,
+  pendingAssignmentsCount,
+  upcomingLiveCount,
+  offerSummary,
+}: EtudiantDashboardClientViewProps) {
+  const [selectedSubject, setSelectedSubject] = useState<any | null>(null);
+
+  return (
+    <div className="space-y-7">
+      {/* Header Cartouche Propre & Lisibilité Maximale */}
+      <div className="bg-white rounded-3xl p-6 sm:p-7 border border-navy/10 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/15 text-sky-900 text-xs font-black uppercase tracking-wider mb-2 border border-sky-300/60">
+            <Sparkles className="w-3.5 h-3.5 text-sky-600" />
+            Espace Apprenant
+          </div>
+          <h1 className="text-3xl font-black text-navy tracking-tight">
+            Tableau de Bord Élève
+          </h1>
+          <p className="text-sm text-navy/90 font-bold mt-1.5 max-w-2xl leading-relaxed">
+            Bienvenue sur votre espace de classe virtuelle. Cliquez sur une matière pour accéder directement à ses cours et devoirs.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3 shrink-0">
+          <Link
+            href="/etudiant/planning"
+            className="bg-orange hover:bg-orange/90 text-white font-black text-xs px-6 py-3.5 rounded-2xl shadow-lg shadow-orange/25 transition-all flex items-center gap-2 cursor-pointer"
+          >
+            <Video className="w-4 h-4" />
+            <span>Rejoindre mes cours</span>
+          </Link>
+        </div>
+      </div>
+
+      {/* Class Enrollment Banner */}
+      <div className="bg-gradient-to-r from-[#1a2e3b] via-[#203a4c] to-[#243f52] text-white rounded-3xl p-6 sm:p-7 shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border border-white/10">
+        <div className="flex items-center gap-4">
+          <div className="w-13 h-13 rounded-2xl bg-orange/20 text-orange flex items-center justify-center shrink-0 border border-orange/30 shadow-sm">
+            <GraduationCap className="w-7 h-7" />
+          </div>
+          <div>
+            <span className="text-[10px] font-black uppercase tracking-wider text-turquoise">
+              Mon Groupe / Classe
+            </span>
+            <h3 className="text-2xl font-black text-white tracking-tight">
+              {studentClass ? studentClass.name : "Non encore inscrit dans une classe"}
+            </h3>
+            {studentClass && (
+              <p className="text-xs text-white/90 font-bold mt-0.5">
+                {studentClass.cycle} • Niveau {studentClass.level}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {!studentClass && (
+          <span className="text-xs bg-white/10 text-white font-bold px-4 py-2 rounded-xl border border-white/20">
+            L&apos;administrateur va bientôt vous affecter à un groupe
+          </span>
+        )}
+      </div>
+
+      {/* Offre actuelle & Séances restantes */}
+      {offerSummary && (
+        <ActiveOfferBanner summary={offerSummary} viewerRole="etudiant" />
+      )}
+
+      {/* Metrics Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+        <Link href="/etudiant/planning" className="block cursor-pointer group">
+          <StatCard
+            title="Prochains Directs"
+            value={String(upcomingLiveCount)}
+            subtitle="Séances à venir"
+            icon={Calendar}
+            color="turquoise"
+            badge="Live"
+          />
+        </Link>
+        <Link href="/etudiant/devoirs" className="block cursor-pointer group">
+          <StatCard
+            title="Devoirs à Rendre"
+            value={String(pendingAssignmentsCount)}
+            subtitle="Exercices en attente"
+            icon={FileCheck}
+            color="orange"
+            badge="Travail"
+          />
+        </Link>
+        <div className="block">
+          <StatCard
+            title="Matières Actives"
+            value={classSubjects.length}
+            subtitle="Au programme de votre classe"
+            icon={Award}
+            color="navy"
+            badge="Programme"
+          />
+        </div>
+      </div>
+
+      {/* Mes Matières & Accès Direct aux Cours et Devoirs */}
+      {classSubjects.length > 0 && (
+        <div className="space-y-4">
+          <div className="bg-white/90 backdrop-blur-md rounded-3xl p-5 sm:p-6 border border-navy/10 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-lg font-black text-navy flex items-center gap-2">
+                <BookOpen className="w-5 h-5 text-turquoise" />
+                <span>Programme de ma classe ({classSubjects.length} matières)</span>
+              </h3>
+              <p className="text-xs text-navy/70 font-semibold mt-1">
+                👉 Cliquez sur une matière pour ouvrir directement ses supports de cours ou ses devoirs.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+            {classSubjects.map((sub: any) => {
+              const teacherProfile = sub.teacherSubjects?.[0]?.profiles || sub.teacher;
+              const teacherName = teacherProfile
+                ? `${teacherProfile.firstName || ""} ${teacherProfile.lastName || ""}`.trim()
+                : "Professeur non assigné";
+
+              return (
+                <button
+                  key={sub.id}
+                  onClick={() => setSelectedSubject(sub)}
+                  className="p-5 rounded-2xl bg-white/95 backdrop-blur-xs hover:bg-white border border-navy/10 hover:border-turquoise/50 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between text-left group cursor-pointer"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
+                          sub.isMandatory
+                            ? "text-orange bg-orange/15 font-black border border-orange/20"
+                            : "text-teal-dark bg-teal-50 font-black border border-teal-200/50"
+                        }`}
+                      >
+                        {sub.isMandatory ? "Socle Commun" : "Option"}
+                      </span>
+
+                      <span className="text-[11px] font-black text-teal-dark opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
+                        Ouvrir <ChevronRight className="w-3.5 h-3.5" />
+                      </span>
+                    </div>
+
+                    <h4 className="font-black text-navy text-base mt-2.5 group-hover:text-turquoise transition-colors">
+                      {sub.name}
+                    </h4>
+                  </div>
+
+                  <div className="mt-4 pt-3 border-t border-navy/10 text-xs text-navy/80 flex items-center justify-between font-bold">
+                    <div className="flex items-center gap-1.5 truncate">
+                      <User className="w-3.5 h-3.5 text-navy/60 shrink-0" />
+                      <span className="truncate">{teacherName}</span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Quick Launch Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="bg-white/95 backdrop-blur-xs rounded-3xl p-6 border border-navy/10 shadow-sm flex flex-col justify-between hover:shadow-md hover:-translate-y-0.5 transition-all">
+          <div>
+            <div className="w-11 h-11 rounded-2xl bg-turquoise/15 text-teal-dark flex items-center justify-center mb-4">
+              <Video className="w-5 h-5 text-turquoise" />
+            </div>
+            <h3 className="text-lg font-black text-navy mb-1.5">Cours en Direct</h3>
+            <p className="text-xs text-navy/80 font-medium leading-relaxed mb-5">
+              Accédez à la salle Jitsi Meet de votre classe dès que votre professeur démarre le cours.
+            </p>
+          </div>
+          <Link
+            href="/etudiant/planning"
+            className="inline-flex items-center gap-1.5 text-xs font-black text-teal-dark hover:text-turquoise transition-colors"
+          >
+            Voir mon planning <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        <div className="bg-white/95 backdrop-blur-xs rounded-3xl p-6 border border-navy/10 shadow-sm flex flex-col justify-between hover:shadow-md hover:-translate-y-0.5 transition-all">
+          <div>
+            <div className="w-11 h-11 rounded-2xl bg-orange/15 text-orange flex items-center justify-center mb-4">
+              <FileCheck className="w-6 h-6" />
+            </div>
+            <h3 className="text-lg font-black text-navy mb-1.5">Mes Devoirs</h3>
+            <p className="text-xs text-navy/80 font-medium leading-relaxed mb-5">
+              Consultez les consignes, téléchargez les énoncés et déposez vos fichiers avant la date limite.
+            </p>
+          </div>
+          <Link
+            href="/etudiant/devoirs"
+            className="inline-flex items-center gap-1.5 text-xs font-black text-orange hover:text-orange/80 transition-colors"
+          >
+            Accéder à mes devoirs <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        <div className="bg-white/95 backdrop-blur-xs rounded-3xl p-6 border border-navy/10 shadow-sm flex flex-col justify-between hover:shadow-md hover:-translate-y-0.5 transition-all">
+          <div>
+            <div className="w-11 h-11 rounded-2xl bg-navy/10 text-navy flex items-center justify-center mb-4">
+              <Award className="w-5 h-5" />
+            </div>
+            <h3 className="text-lg font-black text-navy mb-1.5">Mes Notes</h3>
+            <p className="text-xs text-navy/80 font-medium leading-relaxed mb-5">
+              Consultez vos évaluations par matière ainsi que les conseils et appréciations de vos professeurs.
+            </p>
+          </div>
+          <Link
+            href="/etudiant/notes"
+            className="inline-flex items-center gap-1.5 text-xs font-black text-navy hover:text-navy/80 transition-colors"
+          >
+            Consulter mon relevé <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+      </div>
+
+      {/* MODALE DE CHOIX : ESPACE MATIÈRE (COURS OU DEVOIR) */}
+      {selectedSubject && (
+        <div className="fixed inset-0 md:left-72 z-50 bg-navy/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 md:p-6 overflow-y-auto">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl border border-navy/10 space-y-6 animate-in fade-in zoom-in duration-150 my-auto">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-wider text-turquoise">
+                  Espace Pédagogique
+                </span>
+                <h3 className="text-xl font-black text-navy">{selectedSubject.name}</h3>
+              </div>
+              <button
+                onClick={() => setSelectedSubject(null)}
+                className="text-navy/40 hover:text-navy p-2 rounded-xl cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-xs text-navy/80 font-semibold leading-relaxed">
+              Que souhaitez-vous consulter pour la matière <strong>{selectedSubject.name}</strong> ?
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <Link
+                href={`/etudiant/cours?subject=${selectedSubject.id}`}
+                className="p-5 rounded-2xl bg-[#f0fdfa] border-2 border-turquoise/20 hover:border-turquoise hover:shadow-md transition-all flex flex-col justify-between group cursor-pointer"
+              >
+                <div>
+                  <div className="w-10 h-10 rounded-xl bg-turquoise text-white flex items-center justify-center mb-3 shadow-xs">
+                    <BookOpen className="w-5 h-5" />
+                  </div>
+                  <h4 className="font-black text-navy text-sm">Supports &amp; Cours</h4>
+                  <p className="text-[11px] text-navy/80 font-semibold mt-1">
+                    Fiches PDF, résumés et vidéos
+                  </p>
+                </div>
+                <div className="mt-4 flex items-center gap-1 text-xs font-black text-teal-dark group-hover:translate-x-0.5 transition-transform">
+                  <span>Accéder</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </div>
+              </Link>
+
+              <Link
+                href={`/etudiant/devoirs?subject=${selectedSubject.id}`}
+                className="p-5 rounded-2xl bg-blue-50/70 border-2 border-orange/20 hover:border-orange hover:shadow-md transition-all flex flex-col justify-between group cursor-pointer"
+              >
+                <div>
+                  <div className="w-10 h-10 rounded-xl bg-orange text-white flex items-center justify-center mb-3 shadow-xs">
+                    <FileCheck className="w-5 h-5" />
+                  </div>
+                  <h4 className="font-black text-navy text-sm">Devoirs &amp; Exercices</h4>
+                  <p className="text-[11px] text-navy/80 font-semibold mt-1">
+                    Travaux à rendre et corrigés
+                  </p>
+                </div>
+                <div className="mt-4 flex items-center gap-1 text-xs font-black text-orange group-hover:translate-x-0.5 transition-transform">
+                  <span>Accéder</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </div>
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

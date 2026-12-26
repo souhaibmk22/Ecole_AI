@@ -122,6 +122,26 @@ export class ScolariteController {
     return this.scolariteService.getAttendanceHistory(payload || {});
   }
 
+  @MessagePattern(SCOLARITE_PATTERNS.GET_ATTENDANCE_PAGINATED)
+  getAttendancePaginated(@Payload() payload: any) {
+    return this.scolariteService.getAttendancePaginated(payload || {});
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.LIST_AVAILABILITIES)
+  listAvailabilities(@Payload() payload: { teacherId?: string }) {
+    return this.scolariteService.listAvailabilities(payload?.teacherId);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.CREATE_AVAILABILITY)
+  createAvailability(@Payload() payload: any) {
+    return this.scolariteService.createAvailability(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.DELETE_AVAILABILITY)
+  deleteAvailability(@Payload() payload: { id: string; actorId?: string }) {
+    return this.scolariteService.deleteAvailability(payload.id, payload.actorId);
+  }
+
   @MessagePattern(SCOLARITE_PATTERNS.LIST_AUDIT_LOGS)
   listAuditLogs(@Payload() payload: { limit?: number }) {
     return this.scolariteService.listAuditLogs(payload?.limit);
@@ -130,5 +150,15 @@ export class ScolariteController {
   @MessagePattern(SCOLARITE_PATTERNS.LIST_NOTIFICATIONS)
   listNotifications(@Payload() payload: { userId: string }) {
     return this.scolariteService.listNotifications(payload.userId);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.MARK_NOTIFICATION_READ)
+  markNotificationRead(@Payload() payload: { id: string; userId?: string }) {
+    return this.scolariteService.markNotificationRead(payload.id, payload.userId);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.MARK_ALL_NOTIFICATIONS_READ)
+  markAllNotificationsRead(@Payload() payload: { userId: string }) {
+    return this.scolariteService.markAllNotificationsRead(payload.userId);
   }
 }

@@ -4,17 +4,17 @@ import { motion, useScroll, useMotionValueEvent, AnimatePresence } from "framer-
 import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Menu, X, User, ShoppingBag, Shield } from "lucide-react";
+import { Menu, X, ArrowRight, User, ShoppingBag, Sparkles } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 
 const NAV_LINKS = [
-  { label: "Accueil", href: "/#hero" },
-  { label: "Nos Formules", href: "/#offres" },
-  { label: "Catalogue (DA)", href: "/#catalogue" },
-  { label: "Qui sommes-nous ?", href: "/#qui-sommes-nous" },
-  { label: "Méthode", href: "/#plateforme" },
-  { label: "Avis", href: "/#avis" },
-  { label: "Contact", href: "/#contact" },
+  { label: "Accueil", href: "#hero" },
+  { label: "Nos Formules", href: "#offres" },
+  { label: "Catalogue des cours", href: "#catalogue" },
+  { label: "Qui sommes-nous ?", href: "#qui-sommes-nous" },
+  { label: "Méthode", href: "#plateforme" },
+  { label: "Avis", href: "#avis" },
+  { label: "Contact", href: "#contact" },
 ];
 
 export default function Navbar() {
@@ -51,12 +51,12 @@ export default function Navbar() {
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-        {/* Même Logo que monecolenlive */}
+        {/* Logo École SoutienPlus */}
         <div className="flex items-center flex-shrink-0">
           <Link href="/" className="cursor-pointer group flex items-center gap-2">
             <Image
               src="/logo.png"
-              alt="Ecole_AI — Mon École en Live"
+              alt="École SoutienPlus"
               width={210}
               height={55}
               priority
@@ -71,7 +71,7 @@ export default function Navbar() {
           className="hidden xl:flex items-center gap-1 bg-slate-50/90 px-3 py-1.5 rounded-full border border-slate-200/70"
         >
           {NAV_LINKS.map((link, idx) => (
-            <Link
+            <a
               key={link.href}
               href={link.href}
               onMouseEnter={() => setHoveredIdx(idx)}
@@ -85,14 +85,27 @@ export default function Navbar() {
                 />
               )}
               {link.label}
-            </Link>
+            </a>
           ))}
         </nav>
 
-        {/* Actions Droite */}
+        {/* Navigation Desktop Moyen (1024px - 1280px) */}
+        <nav className="hidden lg:flex xl:hidden items-center gap-2">
+          {NAV_LINKS.slice(0, 5).map((link) => (
+            <a
+              key={link.href}
+              href={link.href}
+              className="text-xs font-semibold text-slate-700 hover:text-blue-600 whitespace-nowrap transition-colors py-1 px-1.5"
+            >
+              {link.label}
+            </a>
+          ))}
+        </nav>
+
+        {/* Boutons d'Action Droite */}
         <div className="hidden lg:flex items-center gap-2.5 flex-shrink-0">
+          {/* Bouton Panier avec Badge */}
           <button
-            data-testid="open-cart-btn"
             onClick={openCart}
             className="relative p-2.5 rounded-full bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-600 border border-slate-200/80 transition-all cursor-pointer group"
             title="Consulter mon panier"
@@ -106,80 +119,105 @@ export default function Navbar() {
           </button>
 
           <Link
-            data-testid="navbar-login-btn"
             href="/login"
-            className="px-4 py-2 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all"
+            className="text-slate-700 font-bold hover:text-blue-600 transition-all text-xs px-3.5 py-2 rounded-full hover:bg-slate-100 flex items-center gap-1.5 border border-slate-200"
           >
-            <User className="w-3.5 h-3.5 text-teal-400" />
+            <User className="w-3.5 h-3.5 text-blue-600" />
             <span>Se connecter</span>
           </Link>
 
-          <Link
-            href="/admin"
-            className="px-4 py-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-all"
-          >
-            <Shield className="w-3.5 h-3.5 text-blue-600" />
-            <span>Caisse DA</span>
-          </Link>
+          <a href="#contact" className="group">
+            <button className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-4 py-2.5 rounded-full shadow-md shadow-blue-600/20 hover:shadow-lg hover:shadow-blue-600/30 hover:-translate-y-0.5 active:translate-y-0 transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+              <span>Bilan Gratuit</span>
+              <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+            </button>
+          </a>
         </div>
 
-        {/* Bouton Menu Mobile */}
+        {/* Boutons Mobile */}
         <div className="flex lg:hidden items-center gap-2">
+          {/* Panier Mobile */}
           <button
             onClick={openCart}
-            className="relative p-2 rounded-full bg-slate-100 text-slate-700 border border-slate-200"
+            className="relative p-2 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 cursor-pointer"
           >
             <ShoppingBag className="w-4 h-4" />
             {itemCount > 0 && (
-              <span className="absolute -top-1 -right-1 bg-blue-600 text-white font-black text-[9px] w-4 h-4 rounded-full flex items-center justify-center">
+              <span className="absolute -top-1.5 -right-1.5 bg-blue-600 text-white font-black text-[9px] w-4 h-4 rounded-full flex items-center justify-center">
                 {itemCount}
               </span>
             )}
           </button>
+
+          <Link
+            href="/login"
+            className="text-xs font-bold text-blue-600 bg-blue-50 px-3 py-1.5 rounded-full border border-blue-200"
+          >
+            Connexion
+          </Link>
+
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="p-2 rounded-xl bg-slate-100 text-slate-700"
+            className="p-2 rounded-xl text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
             aria-label="Menu"
           >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
           </button>
         </div>
       </div>
 
+      {/* Menu Déroulant Mobile */}
       <AnimatePresence>
         {mobileMenuOpen && (
           <motion.div
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
-            className="lg:hidden bg-white border-t border-slate-200 px-4 py-4 space-y-2"
+            transition={{ duration: 0.25 }}
+            className="lg:hidden bg-white/95 backdrop-blur-2xl border-b border-slate-200 px-5 pt-3 pb-6 shadow-xl"
           >
-            {NAV_LINKS.map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                onClick={() => setMobileMenuOpen(false)}
-                className="block py-2 text-sm font-semibold text-slate-700 hover:text-blue-600"
-              >
-                {link.label}
-              </Link>
-            ))}
-            <div className="pt-2 flex gap-2">
-              <Link
-                href="/etudiant"
-                onClick={() => setMobileMenuOpen(false)}
-                className="flex-1 text-center py-2.5 rounded-xl bg-blue-50 text-blue-700 text-xs font-bold"
-              >
-                Espace Élève
-              </Link>
-              <Link
-                href="/admin"
-                onClick={() => setMobileMenuOpen(false)}
-                className="flex-1 text-center py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold"
-              >
-                Caisse &amp; Admin
-              </Link>
-            </div>
+            <nav className="flex flex-col gap-1.5">
+              {NAV_LINKS.map((link) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-800 hover:bg-blue-50 hover:text-blue-600 transition-colors"
+                >
+                  {link.label}
+                </a>
+              ))}
+
+              <div className="pt-3 border-t border-slate-100 flex flex-col gap-2 mt-2">
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    openCart();
+                  }}
+                  className="w-full text-center py-2.5 rounded-xl bg-slate-100 text-slate-800 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <ShoppingBag className="w-4 h-4 text-blue-600" />
+                  <span>Mon Panier ({itemCount} articles)</span>
+                </button>
+
+                <Link
+                  href="/login"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="w-full text-center py-3 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 hover:bg-slate-50 transition-colors flex items-center justify-center gap-2"
+                >
+                  <User className="w-4 h-4 text-blue-600" />
+                  Espace Plateforme (Connexion)
+                </Link>
+
+                <a
+                  href="#contact"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="w-full text-center py-3 rounded-xl bg-blue-600 text-white text-xs font-bold shadow-md shadow-blue-600/20"
+                >
+                  Demander un bilan gratuit
+                </a>
+              </div>
+            </nav>
           </motion.div>
         )}
       </AnimatePresence>

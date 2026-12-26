@@ -3,7 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "test:e2e": "node sprint1_selenium.e2e.js"
+    "test:sprint1": "node sprint1_selenium.e2e.js",
+    "test:sprint2": "node sprint2_selenium.e2e.js",
+    "test:sprint3": "node sprint3_selenium.e2e.js",
+    "test:unified": "node unified_pfe_selenium.e2e.js",
+    "test:e2e": "node sprint1_selenium.e2e.js && node sprint2_selenium.e2e.js && node sprint3_selenium.e2e.js"
   },
   "dependencies": {
     "selenium-webdriver": "^4.27.0"

@@ -12,9 +12,9 @@ interface StatCardProps {
 
 const colorStyles = {
   orange: {
-    bg: "bg-blue-600/15",
-    text: "text-blue-600",
-    border: "border-blue-600/25",
+    bg: "bg-orange/15",
+    text: "text-orange",
+    border: "border-orange/25",
   },
   turquoise: {
     bg: "bg-turquoise/15",
@@ -50,7 +50,9 @@ export default function StatCard({
           <span className="text-xs font-black text-navy/70 uppercase tracking-wider block truncate">
             {title}
           </span>
-          <div className="text-3xl font-black text-navy mt-1 tracking-tight">{value}</div>
+          <div className="text-3xl font-black text-navy mt-1 tracking-tight">
+            {value}
+          </div>
         </div>
         <div
           className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${styles.bg} ${styles.text} border ${styles.border} transition-transform group-hover:scale-105`}

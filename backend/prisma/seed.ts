@@ -636,7 +636,252 @@ async function main() {
     },
   });
 
-  // 9. Notification & Audit Log de démo
+  // 9. Ressources Pédagogiques (Classe Inversée + Option Payante Cadenassée), Devoir, Disponibilités & Messagerie (Sprint 3)
+  await prisma.courseMaterial.upsert({
+    where: { id: '22222222-2222-2222-2222-222222222201' },
+    update: {},
+    create: {
+      id: '22222222-2222-2222-2222-222222222201',
+      subjectId: subjectsMap['MATH-3AS'],
+      classGroupId: classBac.id,
+      authorId: profAmine.id,
+      title: 'Fiche Pré-Séance : Suites Numériques & Raisonnement par Récurrence',
+      description: 'À étudier avant la séance de Samedi 09h00 (Classe inversée) : rappels de cours et 3 exercices d’échauffement.',
+      materialType: 'link',
+      externalUrl: 'https://www.dzexams.com/fr/3as/mathematiques',
+      isPreSession: true,
+      isPaidExtra: false,
+    },
+  });
+
+  await prisma.courseMaterial.upsert({
+    where: { id: '22222222-2222-2222-2222-222222222202' },
+    update: {},
+    create: {
+      id: '22222222-2222-2222-2222-222222222202',
+      subjectId: subjectsMap['MATH-3AS'],
+      classGroupId: classBac.id,
+      authorId: profAmine.id,
+      title: 'Pack Annales Corrigées BAC Algérie (2015–2026) — Méthodologie détaillée',
+      description: 'Recueil exclusif de 45 sujets corrigés pas-à-pas avec barèmes officiels du Ministère de l’Éducation Nationale.',
+      materialType: 'link',
+      externalUrl: 'https://www.dzexams.com/fr/bac',
+      isPreSession: false,
+      isPaidExtra: true,
+      extraPriceDa: 800,
+    },
+  });
+
+  const dueNextWeek = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  await prisma.assignment.upsert({
+    where: { id: '33333333-3333-3333-3333-333333333301' },
+    update: { dueDate: dueNextWeek, assignmentType: 'FILE' },
+    create: {
+      id: '33333333-3333-3333-3333-333333333301',
+      subjectId: subjectsMap['MATH-3AS'],
+      classGroupId: classBac.id,
+      teacherId: profAmine.id,
+      assignmentType: 'FILE',
+      title: 'Devoir Surveillé N°1 — Étude d’une Suite Récurrente (Type BAC)',
+      description: 'Résoudre les questions 1 à 4 en rédigeant soigneusement l’hérédité et la convergence. Déposez votre copie en PDF ou photo.',
+      dueDate: dueNextWeek,
+      maxPoints: 20,
+      solutionText: 'Corrigé synthèse : U_n est minorée par 2 et strictement décroissante, donc convergente vers l = 2.',
+      solutionPublished: false,
+    },
+  });
+
+  await prisma.assignment.upsert({
+    where: { id: '33333333-3333-3333-3333-333333333302' },
+    update: { dueDate: dueNextWeek },
+    create: {
+      id: '33333333-3333-3333-3333-333333333302',
+      subjectId: subjectsMap['MATH-3AS'],
+      classGroupId: classBac.id,
+      teacherId: profAmine.id,
+      assignmentType: 'QCM',
+      title: 'QCM Auto-Corrigé — Convergence des Suites Numériques (3AS BAC)',
+      description: 'Évaluation rapide auto-corrigée sur /20. Votre note et les explications détaillées s’affichent immédiatement après validation.',
+      dueDate: dueNextWeek,
+      maxPoints: 20,
+      questions: [
+        {
+          id: 'q-1',
+          type: 'QCM',
+          prompt: 'Toute suite réelle décroissante et minorée est :',
+          options: ['Divergente vers -∞', 'Convergente', 'Constante à partir d’un certain rang', 'Majorée par 0'],
+          correctIndex: 1,
+          points: 5,
+          explanation: 'Théorème de la convergence monotone : toute suite décroissante et minorée converge.',
+        },
+        {
+          id: 'q-2',
+          type: 'QCM',
+          prompt: 'Si U_n = 3 × (1/2)^n, alors la limite de (U_n) quand n tend vers +∞ vaut :',
+          options: ['3', '1/2', '0', '+∞'],
+          correctIndex: 2,
+          points: 5,
+          explanation: 'Comme -1 < 1/2 < 1, lim (1/2)^n = 0, donc lim U_n = 0.',
+        },
+        {
+          id: 'q-3',
+          type: 'QCM',
+          prompt: 'Pour une suite arithmétique de premier terme U_0 = 4 et de raison r = 3, U_10 vaut :',
+          options: ['30', '34', '37', '120'],
+          correctIndex: 1,
+          points: 5,
+          explanation: 'U_10 = U_0 + 10 × r = 4 + 30 = 34.',
+        },
+        {
+          id: 'q-4',
+          type: 'QCM',
+          prompt: 'Dans un raisonnement par récurrence, l’étape où l’on montre P(n) ⇒ P(n+1) s’appelle :',
+          options: ['L’initialisation', 'La contraposée', 'L’hérédité', 'La disjonction des cas'],
+          correctIndex: 2,
+          points: 5,
+          explanation: 'L’initialisation vérifie le premier rang et l’hérédité transmet la propriété au rang suivant.',
+        },
+      ],
+    },
+  });
+
+  await prisma.assignment.upsert({
+    where: { id: '33333333-3333-3333-3333-333333333303' },
+    update: { dueDate: dueNextWeek },
+    create: {
+      id: '33333333-3333-3333-3333-333333333303',
+      subjectId: subjectsMap['PHYS-3AS'],
+      classGroupId: classBac.id,
+      teacherId: profSamira.id,
+      assignmentType: 'TRUE_FALSE',
+      title: 'Quiz Vrai / Faux — Cinétique Chimique & Catalyse (3AS BAC)',
+      description: 'Répondez par Vrai ou Faux aux 4 affirmations suivantes. Correction et note /20 immédiates.',
+      dueDate: dueNextWeek,
+      maxPoints: 20,
+      questions: [
+        {
+          id: 'q-1',
+          type: 'TRUE_FALSE',
+          prompt: 'Une élévation de la température accélère généralement une transformation chimique.',
+          options: ['Vrai', 'Faux'],
+          correctIndex: 0,
+          points: 5,
+          explanation: 'La température est un facteur cinétique qui augmente la fréquence des chocs efficaces.',
+        },
+        {
+          id: 'q-2',
+          type: 'TRUE_FALSE',
+          prompt: 'Un catalyseur modifie l’état final d’équilibre et le rendement d’une réaction.',
+          options: ['Vrai', 'Faux'],
+          correctIndex: 1,
+          points: 5,
+          explanation: 'Faux : un catalyseur augmente la vitesse de réaction sans modifier l’état final.',
+        },
+        {
+          id: 'q-3',
+          type: 'TRUE_FALSE',
+          prompt: 'Le temps de demi-réaction t_(1/2) correspond à x(t_(1/2)) = x_final / 2.',
+          options: ['Vrai', 'Faux'],
+          correctIndex: 0,
+          points: 5,
+          explanation: 'Par définition, t_(1/2) est la durée nécessaire pour que l’avancement atteigne la moitié de sa valeur finale.',
+        },
+        {
+          id: 'q-4',
+          type: 'TRUE_FALSE',
+          prompt: 'La vitesse volumique de réaction est maximale à la fin de la transformation.',
+          options: ['Vrai', 'Faux'],
+          correctIndex: 1,
+          points: 5,
+          explanation: 'Faux : elle est généralement maximale à t = 0 lorsque les concentrations des réactifs sont maximales.',
+        },
+      ],
+    },
+  });
+
+  await prisma.teacherAvailability.upsert({
+    where: { id: '44444444-4444-4444-4444-444444444401' },
+    update: {},
+    create: {
+      id: '44444444-4444-4444-4444-444444444401',
+      teacherId: profAmine.id,
+      dayOfWeek: 6, // Samedi
+      startTime: '08:30',
+      endTime: '13:00',
+      mode: SessionMode.PRESENTIEL,
+      note: 'Campus Sidi Bel Abbès (Groupes 3AS BAC)',
+    },
+  });
+
+  await prisma.teacherAvailability.upsert({
+    where: { id: '44444444-4444-4444-4444-444444444402' },
+    update: {},
+    create: {
+      id: '44444444-4444-4444-4444-444444444402',
+      teacherId: profAmine.id,
+      dayOfWeek: 2, // Mardi
+      startTime: '17:00',
+      endTime: '20:30',
+      mode: SessionMode.HYBRIDE,
+      note: 'Soutien du soir & Visio Jitsi',
+    },
+  });
+
+  const existingConv = await prisma.chatConversation.findUnique({
+    where: { id: '55555555-5555-5555-5555-555555555501' },
+  });
+  if (!existingConv) {
+    await prisma.chatConversation.create({
+      data: {
+        id: '55555555-5555-5555-5555-555555555501',
+        type: 'supervised',
+        studentId: eleveYanis.id,
+        title: 'Échange encadré — Yanis Zerrouki & Pr. Boudjemaa',
+        participants: {
+          create: [
+            { userId: profAmine.id },
+            { userId: eleveYanis.id },
+            { userId: adminNadia.id },
+            { userId: parentKamel.id },
+          ],
+        },
+        messages: {
+          create: [
+            {
+              senderId: profAmine.id,
+              content: 'Bonjour Yanis (copie Administration & Parent), pense à consulter la fiche pré-séance et le QCM sur les suites avant samedi !',
+            },
+          ],
+        },
+      },
+    });
+  } else {
+    await prisma.chatConversation.update({
+      where: { id: '55555555-5555-5555-5555-555555555501' },
+      data: {
+        type: 'supervised',
+        studentId: eleveYanis.id,
+        title: 'Échange encadré — Yanis Zerrouki & Pr. Boudjemaa',
+      },
+    });
+    for (const uid of [adminNadia.id, parentKamel.id]) {
+      await prisma.chatParticipant.upsert({
+        where: {
+          conversationId_userId: {
+            conversationId: '55555555-5555-5555-5555-555555555501',
+            userId: uid,
+          },
+        },
+        update: {},
+        create: {
+          conversationId: '55555555-5555-5555-5555-555555555501',
+          userId: uid,
+        },
+      });
+    }
+  }
+
+  // 10. Notification & Audit Log de démo
   await prisma.auditLog.create({
     data: {
       actorId: adminNadia.id,
@@ -646,7 +891,7 @@ async function main() {
     },
   });
 
-  console.log('✅ Seed Ecole_AI terminé avec succès (6 niveaux, 7 matières, 7 offres en DA, 4 cas statuts, EDT 3 séances) !');
+  console.log('✅ Seed Ecole_AI terminé avec succès (6 niveaux, 7 matières, 7 offres en DA, 4 cas statuts, EDT, Cours, Devoirs & Messagerie) !');
 }
 
 main()

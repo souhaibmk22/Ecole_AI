@@ -39,6 +39,14 @@ import { MinioStorageService } from './minio.service';
           port: Number(process.env.MS_SCOLARITE_PORT || 4004),
         },
       },
+      {
+        name: MICROSERVICE_TOKENS.PEDAGOGIE,
+        transport: Transport.TCP,
+        options: {
+          host: process.env.MS_PEDAGOGIE_HOST || '127.0.0.1',
+          port: Number(process.env.MS_PEDAGOGIE_PORT || 4005),
+        },
+      },
     ]),
   ],
   controllers: [GatewayController],

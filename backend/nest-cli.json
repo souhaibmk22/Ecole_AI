@@ -54,6 +54,15 @@
         "tsConfigPath": "apps/ms-scolarite/tsconfig.app.json"
       }
     },
+    "ms-pedagogie": {
+      "type": "application",
+      "root": "apps/ms-pedagogie",
+      "entryFile": "main",
+      "sourceRoot": "apps/ms-pedagogie/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/ms-pedagogie/tsconfig.app.json"
+      }
+    },
     "common": {
       "type": "library",
       "root": "libs/common",

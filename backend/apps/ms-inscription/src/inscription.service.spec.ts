@@ -1,4 +1,4 @@
-import { AccessStatus, InscriptionStatus, PaymentMode } from '@prisma/client';
+import { AccessStatus, InscriptionStatus, PaymentMode, PaymentStatus } from '@prisma/client';
 import { InscriptionService } from './inscription.service';
 
 describe('InscriptionService (Sprint 1 — Flux Pédagogique/Admin & 4 Statuts)', () => {
@@ -16,6 +16,10 @@ describe('InscriptionService (Sprint 1 — Flux Pédagogique/Admin & 4 Statuts)'
         findUnique: jest.fn(),
         findMany: jest.fn(),
         update: jest.fn(),
+      },
+      paymentSchedule: {
+        findMany: jest.fn(),
+        count: jest.fn(),
       },
       auditLog: {
         create: jest.fn(),
@@ -84,5 +88,72 @@ describe('InscriptionService (Sprint 1 — Flux Pédagogique/Admin & 4 Statuts)'
 
     expect(res.accessGranted).toBe(true);
     expect(prismaMock.auditLog.create).toHaveBeenCalled();
+  });
+
+  it('calcule le bilan financier agrégé en DA (recettes, retards paginés, taux recouvrement)', async () => {
+    const pastDue = new Date(Date.now() - 5 * 86400000);
+    const futureDue = new Date(Date.now() + 15 * 86400000);
+
+    prismaMock.paymentSchedule.findMany
+      .mockResolvedValueOnce([
+        { amountDa: 10000, status: PaymentStatus.PAYE, method: 'ESPECES_GUICHET', paidAt: new Date(), dueDate: pastDue },
+        { amountDa: 5000, status: PaymentStatus.EN_RETARD, method: null, paidAt: null, dueDate: pastDue },
+        { amountDa: 5000, status: PaymentStatus.EN_ATTENTE, method: null, paidAt: null, dueDate: futureDue },
+      ])
+      .mockResolvedValueOnce([{ id: 'sched-late', amountDa: 5000, dueDate: pastDue }])
+      .mockResolvedValueOnce([{ id: 'sched-paid', amountDa: 10000, receiptNumber: 'REC-001' }]);
+    prismaMock.enrollment.count.mockResolvedValue(2);
+    prismaMock.paymentSchedule.count.mockResolvedValue(1);
+
+    const summary = await service.getFinancesSummary({ overduePage: 1, overdueLimit: 8 });
+    expect(summary.totalExpectedDa).toBe(20000);
+    expect(summary.totalCollectedDa).toBe(10000);
+    expect(summary.totalOverdueDa).toBe(5000);
+    expect(summary.totalPendingDa).toBe(5000);
+    expect(summary.collectionRate).toBe(50);
+    expect(summary.overduePayments.total).toBe(1);
+  });
+
+  it('génère les détails de facture / reçu officiel en Dinars (DA)', async () => {
+    prismaMock.enrollment.findUnique.mockResolvedValue({
+      id: 'enr-10',
+      reference: 'INS-2026-0010',
+      totalAmountDa: 9500,
+      payments: [
+        { installmentNum: 1, amountDa: 5000, status: PaymentStatus.PAYE },
+        { installmentNum: 2, amountDa: 4500, status: PaymentStatus.EN_ATTENTE },
+      ],
+      items: [],
+    });
+
+    const receipt = await service.getReceiptDetails('enr-10');
+    expect(receipt.school.currency).toBe('DA');
+    expect(receipt.paidDa).toBe(5000);
+    expect(receipt.remainingDa).toBe(4500);
+  });
+
+  it('calcule les séances restantes et le solde DA dans checkStudentAccess', async () => {
+    prismaMock.enrollment.findMany.mockResolvedValue([
+      {
+        id: 'enr-20',
+        accessStatus: AccessStatus.VALIDE_AUTORISE,
+        inscriptionStatus: InscriptionStatus.VALIDEE,
+        totalAmountDa: 9500,
+        items: [{ quantity: 1, offer: { sessionsCount: 8, title: 'Pack BAC' } }],
+        payments: [
+          { installmentNum: 1, amountDa: 4750, status: PaymentStatus.PAYE },
+          { installmentNum: 2, amountDa: 4750, status: PaymentStatus.EN_ATTENTE },
+        ],
+      },
+    ]);
+    prismaMock.profile = { findUnique: jest.fn().mockResolvedValue({ canStudentViewFinance: true }) };
+    prismaMock.attendance = { count: jest.fn().mockResolvedValue(3) };
+
+    const res = await service.checkStudentAccess('stu-20');
+    expect(res.sessionsTotal).toBe(8);
+    expect(res.sessionsAttended).toBe(3);
+    expect(res.sessionsRemaining).toBe(5);
+    expect(res.paidDa).toBe(4750);
+    expect(res.remainingDa).toBe(4750);
   });
 });

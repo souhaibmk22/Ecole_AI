@@ -1,10 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { RpcException } from '@nestjs/microservices';
 import {
   PrismaService,
+  RedisCacheService,
+  buildPaginatedResult,
   calculateCartTotalDa,
   generatePaymentInstallments,
   isAccessGranted,
+  normalizePagination,
 } from '@app/common';
 import {
   AccessStatus,
@@ -16,7 +19,10 @@ import {
 
 @Injectable()
 export class InscriptionService {
-  constructor(private readonly prisma: PrismaService) { }
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly cache?: RedisCacheService,
+  ) { }
 
   /**
    * Étape 1 (L8) : Inscription pédagogique (Validation du panier d'offres en DA)
@@ -82,11 +88,12 @@ export class InscriptionService {
       },
     });
 
+    await this.cache?.invalidatePrefix('finances:');
     return enrollment;
   }
 
   async listEnrollments(filters: { studentId?: string; status?: string }) {
-    return this.prisma.enrollment.findMany({
+    const enrollments = await this.prisma.enrollment.findMany({
       where: {
         studentId: filters.studentId || undefined,
         accessStatus: filters.status ? (filters.status as AccessStatus) : undefined,
@@ -99,6 +106,39 @@ export class InscriptionService {
         documents: true,
       },
       orderBy: { createdAt: 'desc' },
+    });
+
+    const studentIds = Array.from(new Set(enrollments.map((e) => e.studentId)));
+    const attendedMap = new Map<string, number>();
+    if (studentIds.length > 0 && this.prisma.attendance?.groupBy) {
+      const grouped = await this.prisma.attendance.groupBy({
+        by: ['studentId'],
+        where: { studentId: { in: studentIds } },
+        _count: { _all: true },
+      });
+      for (const g of grouped) {
+        attendedMap.set(g.studentId, g._count._all);
+      }
+    }
+
+    return enrollments.map((e) => {
+      const sessionsTotal = (e.items || []).reduce(
+        (acc, it) => acc + (it.offer?.sessionsCount || 0) * (it.quantity || 1),
+        0,
+      );
+      const sessionsAttended = attendedMap.get(e.studentId) || 0;
+      const sessionsRemaining = Math.max(0, sessionsTotal - sessionsAttended);
+      const paidDa = (e.payments || [])
+        .filter((p) => p.status === PaymentStatus.PAYE)
+        .reduce((acc, p) => acc + (p.amountDa || 0), 0);
+      return {
+        ...e,
+        sessionsTotal,
+        sessionsAttended,
+        sessionsRemaining,
+        paidDa,
+        remainingDa: Math.max(0, (e.totalAmountDa || 0) - paidDa),
+      };
     });
   }
 
@@ -115,6 +155,7 @@ export class InscriptionService {
     if (!enrollment) {
       throw new RpcException({ statusCode: 404, message: 'Inscription introuvable' });
     }
+    await this.cache?.invalidatePrefix('finances:');
     return enrollment;
   }
 
@@ -182,6 +223,57 @@ export class InscriptionService {
       });
     }
 
+    await this.cache?.invalidatePrefix('finances:');
+    return updated;
+  }
+
+  /**
+   * Basculer manuellement le statut d'une échéance (Admin : marquer comme PAYÉ / EN ATTENTE / EN RETARD)
+   */
+  async updatePaymentStatus(dto: {
+    scheduleId: string;
+    status: PaymentStatus;
+    method?: PaymentMethod;
+    recordedById?: string;
+  }) {
+    const schedule = await this.prisma.paymentSchedule.findUnique({
+      where: { id: dto.scheduleId },
+      include: { enrollment: true },
+    });
+    if (!schedule) {
+      throw new RpcException({ statusCode: 404, message: 'Échéance introuvable' });
+    }
+
+    const isPaid = dto.status === PaymentStatus.PAYE;
+    const updated = await this.prisma.paymentSchedule.update({
+      where: { id: dto.scheduleId },
+      data: {
+        status: dto.status,
+        method: isPaid ? dto.method || schedule.method || PaymentMethod.ESPECES_GUICHET : null,
+        paidAt: isPaid ? schedule.paidAt || new Date() : null,
+        receiptNumber: isPaid
+          ? schedule.receiptNumber || `REC-2026-${Date.now().toString().slice(-6)}`
+          : null,
+        recordedById: dto.recordedById || schedule.recordedById,
+      },
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: dto.recordedById || null,
+        action: 'PAYMENT_STATUS_UPDATED',
+        targetResource: schedule.enrollment.reference,
+        details: {
+          scheduleId: dto.scheduleId,
+          installmentNum: schedule.installmentNum,
+          amountDa: schedule.amountDa,
+          status: dto.status,
+          method: updated.method,
+        },
+      },
+    });
+
+    await this.cache?.invalidatePrefix('finances:');
     return updated;
   }
 
@@ -240,30 +332,83 @@ export class InscriptionService {
   }
 
   /**
-   * Règle de gestion critique F02.6 : sans validation/autorisation -> accès REFUSÉ
+   * Règle de gestion critique F02.6 + bilan offre active / séances restantes / solde DA
    */
   async checkStudentAccess(studentId: string) {
-    const enrollments = await this.prisma.enrollment.findMany({
-      where: { studentId },
-      include: {
-        items: { include: { offer: true } },
-        payments: { orderBy: { installmentNum: 'asc' } },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+    const [enrollments, studentProfile, attendedSessionsCount] = await Promise.all([
+      this.prisma.enrollment.findMany({
+        where: { studentId },
+        include: {
+          items: { include: { offer: true } },
+          payments: { orderBy: { installmentNum: 'asc' } },
+          classGroup: { select: { id: true, name: true, levelCode: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.profile?.findUnique
+        ? this.prisma.profile.findUnique({
+            where: { id: studentId },
+            select: {
+              id: true,
+              pseudo: true,
+              firstName: true,
+              lastName: true,
+              levelCode: true,
+              canStudentViewFinance: true,
+            },
+          })
+        : Promise.resolve(null),
+      this.prisma.attendance?.count
+        ? this.prisma.attendance.count({
+            where: { studentId },
+          })
+        : Promise.resolve(0),
+    ]);
 
     if (enrollments.length === 0) {
       return {
         studentId,
         accessGranted: false,
         accessStatus: AccessStatus.NON_VALIDE_NON_AUTORISE,
+        canStudentViewFinance: studentProfile?.canStudentViewFinance ?? true,
         reason: 'Aucune inscription trouvée. Veuillez sélectionner une formation dans le catalogue.',
+        sessionsTotal: 0,
+        sessionsAttended: attendedSessionsCount,
+        sessionsRemaining: 0,
+        totalAmountDa: 0,
+        paidDa: 0,
+        remainingDa: 0,
         enrollments: [],
       };
     }
 
     const active = enrollments.find((e) => isAccessGranted(e.accessStatus)) || enrollments[0];
     const granted = isAccessGranted(active.accessStatus);
+
+    const activeEnrollments = enrollments.filter((e) => isAccessGranted(e.accessStatus));
+    const sessionsScope = activeEnrollments.length > 0 ? activeEnrollments : [active];
+
+    const sessionsTotal = sessionsScope.reduce(
+      (acc, enr) =>
+        acc +
+        (enr.items || []).reduce(
+          (itemAcc, item) => itemAcc + (item.offer?.sessionsCount || 0) * (item.quantity || 1),
+          0,
+        ),
+      0,
+    );
+    const sessionsRemaining = Math.max(0, sessionsTotal - attendedSessionsCount);
+
+    const totalAmountDa = enrollments.reduce((acc, e) => acc + (e.totalAmountDa || 0), 0);
+    const paidDa = enrollments.reduce(
+      (acc, e) =>
+        acc +
+        (e.payments || [])
+          .filter((p) => p.status === PaymentStatus.PAYE)
+          .reduce((pa, p) => pa + (p.amountDa || 0), 0),
+      0,
+    );
+    const remainingDa = Math.max(0, totalAmountDa - paidDa);
 
     const reasonMap: Record<AccessStatus, string> = {
       VALIDE_AUTORISE: 'Accès complet autorisé aux classes, ressources et devoirs.',
@@ -277,8 +422,191 @@ export class InscriptionService {
       accessGranted: granted,
       accessStatus: active.accessStatus,
       inscriptionStatus: active.inscriptionStatus,
+      canStudentViewFinance: studentProfile?.canStudentViewFinance ?? true,
       reason: reasonMap[active.accessStatus],
+      sessionsTotal,
+      sessionsAttended: attendedSessionsCount,
+      sessionsRemaining,
+      totalAmountDa,
+      paidDa,
+      remainingDa,
       enrollments,
+    };
+  }
+
+  /**
+   * Bilan financier agrégé Direction / Caisse (DA, retards paginés, mensuel, modes) avec cache Redis
+   */
+  async getFinancesSummary(params: { overduePage?: number; overdueLimit?: number } = {}) {
+    const { page, limit, skip } = normalizePagination(params.overduePage, params.overdueLimit || 10, 50);
+    const cacheKey = `finances:summary:p${page}:l${limit}`;
+
+    const loadFn = async () => {
+      const now = new Date();
+      const overdueWhere = {
+        OR: [
+          { status: PaymentStatus.EN_RETARD },
+          { status: PaymentStatus.EN_ATTENTE, dueDate: { lt: now } },
+        ],
+      };
+
+      const [allSchedules, enrollmentsCount, overdueTotal, overdueItems, recentReceipts] =
+        await Promise.all([
+          this.prisma.paymentSchedule.findMany({
+            select: {
+              amountDa: true,
+              status: true,
+              method: true,
+              paidAt: true,
+              dueDate: true,
+            },
+          }),
+          this.prisma.enrollment.count(),
+          this.prisma.paymentSchedule.count({ where: overdueWhere }),
+          this.prisma.paymentSchedule.findMany({
+            where: overdueWhere,
+            skip,
+            take: limit,
+            include: {
+              enrollment: {
+                include: {
+                  student: {
+                    select: { id: true, pseudo: true, firstName: true, lastName: true, phone: true, levelCode: true },
+                  },
+                  parent: {
+                    select: { id: true, pseudo: true, firstName: true, lastName: true, phone: true },
+                  },
+                },
+              },
+            },
+            orderBy: { dueDate: 'asc' },
+          }),
+          this.prisma.paymentSchedule.findMany({
+            where: { status: PaymentStatus.PAYE },
+            take: 10,
+            include: {
+              enrollment: {
+                select: {
+                  id: true,
+                  reference: true,
+                  student: { select: { firstName: true, lastName: true, pseudo: true } },
+                },
+              },
+            },
+            orderBy: { paidAt: 'desc' },
+          }),
+        ]);
+
+      let totalExpectedDa = 0;
+      let totalCollectedDa = 0;
+      let totalPendingDa = 0;
+      let totalOverdueDa = 0;
+
+      const byMethod: Record<string, number> = {
+        ESPECES_GUICHET: 0,
+        CARTE: 0,
+        VIREMENT: 0,
+        CHEQUE: 0,
+      };
+
+      const monthlyMap = new Map<string, { monthKey: string; label: string; collectedDa: number; expectedDa: number }>();
+
+      for (const s of allSchedules) {
+        if (s.status === PaymentStatus.ANNULE) continue;
+        totalExpectedDa += s.amountDa;
+
+        const refDate = s.paidAt ? new Date(s.paidAt) : new Date(s.dueDate);
+        const monthKey = `${refDate.getFullYear()}-${String(refDate.getMonth() + 1).padStart(2, '0')}`;
+        const label = refDate.toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' });
+        const curMonth = monthlyMap.get(monthKey) || { monthKey, label, collectedDa: 0, expectedDa: 0 };
+        curMonth.expectedDa += s.amountDa;
+
+        if (s.status === PaymentStatus.PAYE) {
+          totalCollectedDa += s.amountDa;
+          curMonth.collectedDa += s.amountDa;
+          const mKey = s.method || 'ESPECES_GUICHET';
+          byMethod[mKey] = (byMethod[mKey] || 0) + s.amountDa;
+        } else if (s.status === PaymentStatus.EN_RETARD || new Date(s.dueDate) < now) {
+          totalOverdueDa += s.amountDa;
+        } else {
+          totalPendingDa += s.amountDa;
+        }
+        monthlyMap.set(monthKey, curMonth);
+      }
+
+      const monthlyRevenue = Array.from(monthlyMap.values()).sort((a, b) =>
+        a.monthKey.localeCompare(b.monthKey),
+      );
+
+      const collectionRate =
+        totalExpectedDa > 0 ? Math.round((totalCollectedDa / totalExpectedDa) * 100) : 0;
+
+      return {
+        enrollmentsCount,
+        totalExpectedDa,
+        totalCollectedDa,
+        totalPendingDa,
+        totalOverdueDa,
+        collectionRate,
+        byMethod,
+        monthlyRevenue,
+        overduePayments: buildPaginatedResult(overdueItems, overdueTotal, page, limit),
+        recentReceipts,
+      };
+    };
+
+    return this.cache ? this.cache.getOrSet(cacheKey, 60, loadFn) : loadFn();
+  }
+
+  /**
+   * Données complètes d'une facture / reçu officiel PDF en Dinars Algériens (DA)
+   */
+  async getReceiptDetails(enrollmentId: string) {
+    const enrollment = await this.prisma.enrollment.findUnique({
+      where: { id: enrollmentId },
+      include: {
+        student: {
+          select: {
+            id: true,
+            pseudo: true,
+            firstName: true,
+            lastName: true,
+            levelCode: true,
+            schoolOrigin: true,
+            phone: true,
+            email: true,
+            address: true,
+          },
+        },
+        parent: {
+          select: { id: true, pseudo: true, firstName: true, lastName: true, phone: true, email: true },
+        },
+        classGroup: { select: { id: true, name: true, academicYear: true } },
+        items: { include: { offer: true } },
+        payments: { orderBy: { installmentNum: 'asc' } },
+      },
+    });
+
+    if (!enrollment) {
+      throw new RpcException({ statusCode: 404, message: 'Dossier de facturation introuvable.' });
+    }
+
+    const paidDa = enrollment.payments
+      .filter((p) => p.status === PaymentStatus.PAYE)
+      .reduce((acc, p) => acc + p.amountDa, 0);
+    const remainingDa = Math.max(0, enrollment.totalAmountDa - paidDa);
+
+    return {
+      school: {
+        name: 'École SoutienPlus — Centre Pédagogique & Numérique',
+        address: 'Boulevard de la Macta, Sidi Bel Abbès (22000), Algérie',
+        phone: '+213 (0) 48 75 10 20',
+        currency: 'DA',
+      },
+      issuedAt: new Date().toISOString(),
+      enrollment,
+      paidDa,
+      remainingDa,
     };
   }
 }

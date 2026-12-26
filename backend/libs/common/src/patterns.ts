@@ -3,6 +3,7 @@ export const MICROSERVICE_TOKENS = {
   CATALOGUE: 'MS_CATALOGUE_SERVICE',
   INSCRIPTION: 'MS_INSCRIPTION_SERVICE',
   SCOLARITE: 'MS_SCOLARITE_SERVICE',
+  PEDAGOGIE: 'MS_PEDAGOGIE_SERVICE',
 } as const;
 
 export const AUTH_PATTERNS = {
@@ -36,8 +37,11 @@ export const INSCRIPTION_PATTERNS = {
   GET_ENROLLMENT: { cmd: 'inscription.get' },
   SUBMIT_ADMIN_DOSSIER: { cmd: 'inscription.submit_admin' },
   RECORD_PAYMENT: { cmd: 'inscription.record_payment' },
+  UPDATE_PAYMENT_STATUS: { cmd: 'inscription.update_payment_status' },
   UPDATE_ACCESS_STATUS: { cmd: 'inscription.update_access_status' },
   CHECK_STUDENT_ACCESS: { cmd: 'inscription.check_access' },
+  GET_FINANCES_SUMMARY: { cmd: 'inscription.finances_summary' },
+  GET_RECEIPT_DETAILS: { cmd: 'inscription.receipt_details' },
 } as const;
 
 export const SCOLARITE_PATTERNS = {
@@ -62,8 +66,44 @@ export const SCOLARITE_PATTERNS = {
   GET_STUDENT_ATTENDANCE: { cmd: 'scolarite.get_student_attendance' },
   GET_TEACHER_ATTENDANCE: { cmd: 'scolarite.get_teacher_attendance' },
   GET_ATTENDANCE_HISTORY: { cmd: 'scolarite.get_attendance_history' },
+  GET_ATTENDANCE_PAGINATED: { cmd: 'scolarite.get_attendance_paginated' },
   MARK_TEACHER_PRESENCE: { cmd: 'scolarite.mark_teacher_presence' },
   GET_VIE_SCOLAIRE_SUMMARY: { cmd: 'scolarite.get_vie_scolaire_summary' },
+  LIST_AVAILABILITIES: { cmd: 'scolarite.list_availabilities' },
+  CREATE_AVAILABILITY: { cmd: 'scolarite.create_availability' },
+  DELETE_AVAILABILITY: { cmd: 'scolarite.delete_availability' },
   LIST_AUDIT_LOGS: { cmd: 'scolarite.list_audit_logs' },
   LIST_NOTIFICATIONS: { cmd: 'scolarite.list_notifications' },
+  MARK_NOTIFICATION_READ: { cmd: 'scolarite.mark_notification_read' },
+  MARK_ALL_NOTIFICATIONS_READ: { cmd: 'scolarite.mark_all_notifications_read' },
+} as const;
+
+export const PEDAGOGIE_PATTERNS = {
+  // Cours & Ressources (E09, Classe inversée, Cadenas options payantes)
+  LIST_MATERIALS: { cmd: 'pedagogie.list_materials' },
+  CREATE_MATERIAL: { cmd: 'pedagogie.create_material' },
+  UPDATE_MATERIAL: { cmd: 'pedagogie.update_material' },
+  DELETE_MATERIAL: { cmd: 'pedagogie.delete_material' },
+  RECORD_MATERIAL_VIEW: { cmd: 'pedagogie.record_material_view' },
+  UNLOCK_PAID_MATERIAL: { cmd: 'pedagogie.unlock_paid_material' },
+  // Devoirs, Rendus & Corrections (E10)
+  LIST_ASSIGNMENTS: { cmd: 'pedagogie.list_assignments' },
+  CREATE_ASSIGNMENT: { cmd: 'pedagogie.create_assignment' },
+  UPDATE_ASSIGNMENT: { cmd: 'pedagogie.update_assignment' },
+  DELETE_ASSIGNMENT: { cmd: 'pedagogie.delete_assignment' },
+  PUBLISH_SOLUTION: { cmd: 'pedagogie.publish_solution' },
+  LIST_SUBMISSIONS: { cmd: 'pedagogie.list_submissions' },
+  SUBMIT_ASSIGNMENT: { cmd: 'pedagogie.submit_assignment' },
+  GRADE_SUBMISSION: { cmd: 'pedagogie.grade_submission' },
+  GET_STUDENT_GRADES: { cmd: 'pedagogie.get_student_grades' },
+  // Messagerie interne & Protection des mineurs
+  LIST_CONVERSATIONS: { cmd: 'pedagogie.list_conversations' },
+  LIST_SUPERVISED_CONVERSATIONS: { cmd: 'pedagogie.list_supervised_conversations' },
+  GET_OR_CREATE_DIRECT: { cmd: 'pedagogie.get_or_create_direct' },
+  CREATE_SUPERVISED_CONVERSATION: { cmd: 'pedagogie.create_supervised_conversation' },
+  CREATE_CLASS_CONVERSATION: { cmd: 'pedagogie.create_class_conversation' },
+  LIST_MESSAGES: { cmd: 'pedagogie.list_messages' },
+  SEND_MESSAGE: { cmd: 'pedagogie.send_message' },
+  MARK_CONVERSATION_READ: { cmd: 'pedagogie.mark_conversation_read' },
+  GET_UNREAD_COUNT: { cmd: 'pedagogie.get_unread_count' },
 } as const;

@@ -16,6 +16,7 @@ describe('ScolariteService', () => {
         delete: jest.fn(),
         findMany: jest.fn(),
         count: jest.fn(),
+        groupBy: jest.fn(),
       },
       classGroup: {
         findUnique: jest.fn(),
@@ -35,6 +36,11 @@ describe('ScolariteService', () => {
         createMany: jest.fn(),
         findMany: jest.fn(),
         upsert: jest.fn(),
+        count: jest.fn(),
+        groupBy: jest.fn(),
+      },
+      parentStudent: {
+        findMany: jest.fn(),
       },
       profile: {
         findMany: jest.fn(),
@@ -42,6 +48,12 @@ describe('ScolariteService', () => {
       notification: {
         create: jest.fn(),
         createMany: jest.fn(),
+      },
+      teacherAvailability: {
+        findMany: jest.fn(),
+        create: jest.fn(),
+        findUnique: jest.fn(),
+        delete: jest.fn(),
       },
       auditLog: {
         create: jest.fn(),
@@ -154,8 +166,16 @@ describe('ScolariteService', () => {
     expect(mockPrisma.auditLog.create).toHaveBeenCalledTimes(1);
   });
 
-  it('enregistre les présences et journalise l’appel', async () => {
-    mockPrisma.liveSession.findUnique.mockResolvedValueOnce({ id: 'sess-1', classGroupId: null });
+  it('enregistre les présences, notifie automatiquement Parent + Élève en cas d’ABSENCE et journalise l’appel', async () => {
+    mockPrisma.liveSession.findUnique
+      .mockResolvedValueOnce({ id: 'sess-1', title: 'Maths 3AS', startTime: new Date(), subject: { name: 'Mathématiques' } })
+      .mockResolvedValueOnce({ id: 'sess-1', classGroupId: null });
+    mockPrisma.profile.findMany.mockResolvedValueOnce([
+      { id: 'stu-1', firstName: 'Yanis', lastName: 'Zerrouki' },
+    ]);
+    mockPrisma.parentStudent.findMany.mockResolvedValueOnce([
+      { parentId: 'par-1', studentId: 'stu-1' },
+    ]);
     mockPrisma.attendance.findMany.mockResolvedValueOnce([
       { id: 'att-1', sessionId: 'sess-1', studentId: 'stu-1', status: AttendanceStatus.ABSENT },
     ]);
@@ -167,6 +187,12 @@ describe('ScolariteService', () => {
     });
 
     expect(mockPrisma.attendance.upsert).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.notification.createMany).toHaveBeenCalledWith({
+      data: expect.arrayContaining([
+        expect.objectContaining({ userId: 'stu-1', type: 'absence' }),
+        expect.objectContaining({ userId: 'par-1', type: 'absence' }),
+      ]),
+    });
     expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ action: 'ATTENDANCE_MARKED' }),
@@ -283,5 +309,43 @@ describe('ScolariteService', () => {
       }),
     );
     expect(res).toHaveLength(1);
+  });
+
+  it('rejette un créneau de disponibilité enseignant qui chevauche un créneau existant', async () => {
+    mockPrisma.teacherAvailability.findMany.mockResolvedValueOnce([
+      { id: 'av-1', dayOfWeek: 6, startTime: '09:00', endTime: '12:00' },
+    ]);
+
+    await expect(
+      service.createAvailability({
+        teacherId: 'prof-1',
+        dayOfWeek: 6,
+        startTime: '11:00',
+        endTime: '14:00',
+      }),
+    ).rejects.toThrow(RpcException);
+  });
+
+  it('pagine côté serveur les présences haute volumétrie avec agrégation SQL groupBy', async () => {
+    mockPrisma.attendance.count.mockResolvedValueOnce(25);
+    mockPrisma.attendance.findMany.mockResolvedValueOnce([
+      {
+        id: 'att-p1',
+        status: AttendanceStatus.PRESENT,
+        markedAt: new Date(),
+        student: { id: 'stu-1', firstName: 'Yanis', lastName: 'Zerrouki', pseudo: 'zerrouki.yanis1', levelCode: '3AS' },
+        session: { id: 'sess-1', title: 'Maths 3AS', startTime: new Date(), subject: { name: 'Mathématiques' } },
+      },
+    ]);
+    mockPrisma.attendance.groupBy.mockResolvedValueOnce([
+      { status: AttendanceStatus.PRESENT, _count: { _all: 20 } },
+      { status: AttendanceStatus.ABSENT, _count: { _all: 5 } },
+    ]);
+
+    const res = await service.getAttendancePaginated({ target: 'STUDENTS', page: 1, limit: 10 });
+    expect(res.total).toBe(25);
+    expect(res.totalPages).toBe(3);
+    expect(res.stats.total).toBe(25);
+    expect(res.stats.presenceRate).toBe(80);
   });
 });

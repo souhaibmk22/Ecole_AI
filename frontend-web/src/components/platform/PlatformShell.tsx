@@ -6,246 +6,393 @@ import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
+  Users,
   GraduationCap,
   Calendar,
+  FileCheck,
   Award,
   ShieldAlert,
   LogOut,
   Menu,
   X,
+  Sparkles,
   BookOpen,
-  CreditCard,
+  MessageSquare,
   Loader2,
-  Home,
+  Wallet,
   Tag,
-  UserCog,
-  HeartHandshake,
-  Users,
+  CreditCard,
+  Clock,
+  UserCircle,
 } from "lucide-react";
-import { AuthUser, clearSession, getSession, ROLE_LABEL, UserRole } from "@/lib/auth";
+import { Profile, ROLE_LABEL, type Role, isDirectionRole, isAdminOrDirectionRole } from "@/lib/types";
+import NotificationBell from "@/components/platform/NotificationBell";
+import MessageIndicatorButton from "@/components/platform/MessageIndicatorButton";
+import MobileBottomNav from "@/components/platform/MobileBottomNav";
+import TopProgressBar from "@/components/platform/TopProgressBar";
+import { logoutGatewayAction } from "@/app/login/actions";
 
-interface NavItem {
-  label: string;
-  href: string;
-  icon: any;
+interface PlatformShellProps {
+  user: Profile;
+  children: React.ReactNode;
 }
 
-interface NavGroup {
-  sectionTitle?: string;
-  items: NavItem[];
-}
-
-function getNavGroups(role: UserRole): NavGroup[] {
-  if (role === "SUPER_ADMIN" || role === "DIRECTION") {
-    return [
-      {
-        sectionTitle: "Pilotage",
-        items: [
-          { label: "Vue Direction", href: "/super-admin", icon: LayoutDashboard },
-          { label: "Journal d'Audit", href: "/super-admin/audit", icon: ShieldAlert },
-        ],
-      },
-      {
-        sectionTitle: "Scolarité & Offres",
-        items: [
-          { label: "Caisse & F02.6", href: "/admin", icon: CreditCard },
-          { label: "Catalogue (DA)", href: "/admin/catalogue", icon: Tag },
-          { label: "Planning EDT", href: "/admin/planning", icon: Calendar },
-          { label: "Classes", href: "/admin/classes", icon: GraduationCap },
-        ],
-      },
-      {
-        sectionTitle: "Comptes & Vie Scolaire",
-        items: [
-          { label: "Utilisateurs", href: "/admin/utilisateurs", icon: Users },
-          { label: "Familles", href: "/admin/familles", icon: HeartHandshake },
-          { label: "Appel & Profs", href: "/admin/presences", icon: Award },
-          { label: "Hist. Présences", href: "/vie-scolaire/historique", icon: BookOpen },
-          { label: "Mon Profil", href: "/profil", icon: UserCog },
-        ],
-      },
-    ];
-  }
-
-  if (role === "VIE_SCOLAIRE") {
-    return [
-      {
-        sectionTitle: "Vie Scolaire",
-        items: [
-          { label: "Tableau de bord", href: "/vie-scolaire", icon: LayoutDashboard },
-          { label: "Appel & Profs", href: "/admin/presences", icon: Award },
-          { label: "Hist. Présences", href: "/vie-scolaire/historique", icon: BookOpen },
-          { label: "Planning EDT", href: "/vie-scolaire/planning", icon: Calendar },
-          { label: "Utilisateurs", href: "/admin/utilisateurs", icon: Users },
-          { label: "Familles", href: "/admin/familles", icon: HeartHandshake },
-          { label: "Mon Profil", href: "/profil", icon: UserCog },
-        ],
-      },
-    ];
-  }
-
-  if (role === "ADMIN") {
-    return [
-      {
-        sectionTitle: "Administration",
-        items: [
-          { label: "Caisse & F02.6", href: "/admin", icon: CreditCard },
-          { label: "Catalogue (DA)", href: "/admin/catalogue", icon: Tag },
-          { label: "Planning EDT", href: "/admin/planning", icon: Calendar },
-          { label: "Classes", href: "/admin/classes", icon: GraduationCap },
-          { label: "Utilisateurs", href: "/admin/utilisateurs", icon: Users },
-          { label: "Familles", href: "/admin/familles", icon: HeartHandshake },
-          { label: "Appel & Profs", href: "/admin/presences", icon: Award },
-          { label: "Hist. Présences", href: "/vie-scolaire/historique", icon: BookOpen },
-          { label: "Mon Profil", href: "/profil", icon: UserCog },
-        ],
-      },
-    ];
-  }
-
-  if (role === "PROF") {
-    return [
-      {
-        sectionTitle: "Espace Enseignant",
-        items: [
-          { label: "Tableau de bord Prof", href: "/prof", icon: LayoutDashboard },
-          { label: "Mon Emploi du Temps", href: "/prof/planning", icon: Calendar },
-          { label: "Historique de Présences", href: "/prof/presences", icon: Award },
-          { label: "Catalogue Offres (DA)", href: "/catalogue", icon: BookOpen },
-          { label: "Mon Profil & MDP", href: "/profil", icon: UserCog },
-        ],
-      },
-    ];
-  }
-
-  if (role === "PARENT") {
-    return [
-      {
-        sectionTitle: "Espace Famille",
-        items: [
-          { label: "Suivi de mes Enfants", href: "/parent", icon: LayoutDashboard },
-          { label: "Emploi du Temps Enfant", href: "/parent/planning", icon: Calendar },
-          { label: "Présences & Assiduité", href: "/parent/presences", icon: Award },
-          { label: "Catalogue Offres (DA)", href: "/catalogue", icon: BookOpen },
-          { label: "Mon Profil & MDP", href: "/profil", icon: UserCog },
-        ],
-      },
-    ];
-  }
-
-  return [
-    {
-      sectionTitle: "Espace Apprenant",
-      items: [
-        { label: "Mon Tableau de Bord", href: "/etudiant", icon: LayoutDashboard },
-        { label: "Mon Emploi du Temps", href: "/etudiant/planning", icon: Calendar },
-        { label: "Mes Présences & Retards", href: "/etudiant/presences", icon: Award },
-        { label: "Catalogue Offres (DA)", href: "/catalogue", icon: BookOpen },
-        { label: "Mon Profil & MDP", href: "/profil", icon: UserCog },
-      ],
-    },
-  ];
-}
-
-export default function PlatformShell({
-  expectedRoles,
-  children,
-}: {
-  expectedRoles?: UserRole[];
-  children: (ctx: { user: AuthUser }) => React.ReactNode;
-}) {
+export default function PlatformShell({ user, children }: PlatformShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [checked, setChecked] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
 
+  // Dès que l'URL change (la nouvelle page est chargée), on désactive l'indicateur de transition
   useEffect(() => {
-    const sess = getSession();
-    if (!sess?.user) {
-      router.replace(`/login?redirectTo=${encodeURIComponent(pathname || "/")}`);
-      return;
-    }
-    if (expectedRoles && !expectedRoles.includes(sess.user.role)) {
-      // Allow SUPER_ADMIN/DIRECTION everywhere in admin
-      if (!(sess.user.role === "DIRECTION" || sess.user.role === "SUPER_ADMIN")) {
-        router.replace("/login");
-        return;
-      }
-    }
-    setUser(sess.user);
-    setChecked(true);
-  }, [pathname, router, expectedRoles]);
+    setPendingHref(null);
+  }, [pathname]);
 
-  const handleLogout = () => {
-    clearSession();
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    document.cookie = "demo_user=; path=/; max-age=0";
+    await logoutGatewayAction().catch(() => {});
     router.push("/login");
+    router.refresh();
   };
 
-  if (!checked || !user) {
-    return (
-      <div className="min-h-screen bg-blue-vlight flex items-center justify-center">
-        <div className="bg-white rounded-3xl p-8 shadow-sm border border-navy/10 flex items-center gap-3 text-sm font-bold text-navy">
-          <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
-          <span>Vérification de votre session...</span>
-        </div>
-      </div>
-    );
+  interface NavItem {
+    label: string;
+    href: string;
+    icon: any;
   }
+
+  interface NavGroup {
+    sectionTitle?: string;
+    items: NavItem[];
+  }
+
+  // Groupes de navigation selon le rôle avec séparations pédagogiques claires et ergonomiques
+  const getNavGroups = (role: Role): NavGroup[] => {
+    if (isDirectionRole(role)) {
+      return [
+        {
+          sectionTitle: "Gouvernance & Sécurité",
+          items: [
+            { label: "Vue Sécurité & Globale", href: "/super-admin", icon: LayoutDashboard },
+            { label: "Journal d'Audit & Sécurité", href: "/super-admin/audit", icon: ShieldAlert },
+          ],
+        },
+        {
+          sectionTitle: "Caisse & Offres (DA)",
+          items: [
+            { label: "Caisse & Finances", href: "/admin/caisse", icon: Wallet },
+            { label: "Gestion des Offres", href: "/admin/catalogue", icon: Tag },
+          ],
+        },
+        {
+          sectionTitle: "Gestion Scolaire & Directs",
+          items: [
+            { label: "Gestion Utilisateurs", href: "/admin/utilisateurs", icon: Users },
+            { label: "Classes & Matières", href: "/admin/classes", icon: GraduationCap },
+            { label: "Planning & Directs Globaux", href: "/admin/planning", icon: Calendar },
+            { label: "Présences & Émargements", href: "/admin/presences", icon: Award },
+          ],
+        },
+        {
+          sectionTitle: "Pédagogie & Échanges",
+          items: [
+            { label: "Devoirs & Évaluations", href: "/admin/devoirs", icon: FileCheck },
+            { label: "Supports & Cours", href: "/admin/cours", icon: BookOpen },
+            { label: "Messagerie & Échanges", href: "/admin/messages", icon: MessageSquare },
+          ],
+        },
+      ];
+    }
+    if (role === "ADMIN" || role === "VIE_SCOLAIRE") {
+      return [
+        {
+          sectionTitle: "Pilotage Établissement",
+          items: [
+            { label: "Tableau de bord", href: "/admin", icon: LayoutDashboard },
+            { label: "Caisse & Finances", href: "/admin/caisse", icon: Wallet },
+            { label: "Gestion des Offres", href: "/admin/catalogue", icon: Tag },
+          ],
+        },
+        {
+          sectionTitle: "Gestion Scolaire & Directs",
+          items: [
+            { label: "Gestion Utilisateurs", href: "/admin/utilisateurs", icon: Users },
+            { label: "Classes & Matières", href: "/admin/classes", icon: GraduationCap },
+            { label: "Planning & Directs Globaux", href: "/admin/planning", icon: Calendar },
+            { label: "Présences & Émargements", href: "/admin/presences", icon: Award },
+          ],
+        },
+        {
+          sectionTitle: "Pédagogie & Échanges",
+          items: [
+            { label: "Devoirs & Évaluations", href: "/admin/devoirs", icon: FileCheck },
+            { label: "Supports & Cours", href: "/admin/cours", icon: BookOpen },
+            { label: "Messagerie & Échanges", href: "/admin/messages", icon: MessageSquare },
+          ],
+        },
+      ];
+    }
+    if (role === "PROF") {
+      return [
+        {
+          sectionTitle: "Espace Enseignant",
+          items: [
+            { label: "Tableau de bord", href: "/prof", icon: LayoutDashboard },
+            { label: "Planning & Directs", href: "/prof/planning", icon: Calendar },
+            { label: "Mes Disponibilités", href: "/prof/disponibilites", icon: Clock },
+          ],
+        },
+        {
+          sectionTitle: "Pédagogie & Devoirs",
+          items: [
+            { label: "Devoirs & Corrections", href: "/prof/devoirs", icon: FileCheck },
+            { label: "Supports de Cours", href: "/prof/cours", icon: BookOpen },
+          ],
+        },
+        {
+          sectionTitle: "Communication",
+          items: [
+            { label: "Messagerie Pédagogique", href: "/prof/messages", icon: MessageSquare },
+          ],
+        },
+      ];
+    }
+    if (role === "PARENT") {
+      return [
+        {
+          sectionTitle: "Suivi de l'Élève",
+          items: [
+            { label: "Tableau de bord", href: "/parent", icon: LayoutDashboard },
+            { label: "Planning & Présences", href: "/parent/planning", icon: Calendar },
+          ],
+        },
+        {
+          sectionTitle: "Travail & Évaluations",
+          items: [
+            { label: "Devoirs & Travail", href: "/parent/devoirs", icon: FileCheck },
+            { label: "Notes & Bulletins", href: "/parent/notes", icon: Award },
+          ],
+        },
+        {
+          sectionTitle: "Relation École & Offres",
+          items: [
+            { label: "Paiements & Offres (DA)", href: "/parent/paiements", icon: CreditCard },
+            { label: "Messagerie Établissement", href: "/parent/messages", icon: MessageSquare },
+          ],
+        },
+      ];
+    }
+    // etudiant (Élève / Enfant)
+    return [
+      {
+        sectionTitle: "Mon Quotidien & Directs",
+        items: [
+          { label: "Tableau de bord", href: "/etudiant", icon: LayoutDashboard },
+          { label: "Planning & Directs", href: "/etudiant/planning", icon: Calendar },
+        ],
+      },
+      {
+        sectionTitle: "Mes Cours & Devoirs",
+        items: [
+          { label: "Mes Devoirs", href: "/etudiant/devoirs", icon: FileCheck },
+          { label: "Mes Cours & Documents", href: "/etudiant/cours", icon: BookOpen },
+        ],
+      },
+      {
+        sectionTitle: "Résultats & Échanges",
+        items: [
+          { label: "Mes Notes & Progrès", href: "/etudiant/notes", icon: Award },
+          { label: "Messagerie & Salons", href: "/etudiant/messages", icon: MessageSquare },
+        ],
+      },
+    ];
+  };
 
   const navGroups = getNavGroups(user.role);
 
+  const getRoleBadgeStyle = (role: Role) => {
+    switch (role) {
+      case "SUPER_ADMIN":
+      case "DIRECTION":
+        return "bg-purple-500/20 text-purple-300 border-purple-400/30";
+      case "ADMIN":
+      case "VIE_SCOLAIRE":
+        return "bg-orange/20 text-orange border-orange/30";
+      case "PROF":
+        return "bg-turquoise/20 text-turquoise border-turquoise/30";
+      case "PARENT":
+        return "bg-emerald-500/20 text-emerald-300 border-emerald-400/30";
+      case "ETUDIANT":
+      default:
+        return "bg-blue-400/20 text-sky-300 border-blue-400/30";
+    }
+  };
+
+  const fullName =
+    user.firstName || user.lastName
+      ? `${user.firstName || ""} ${user.lastName || ""}`.trim()
+      : user.email || "Utilisateur";
+
+  const initials =
+    user.firstName && user.lastName
+      ? `${user.firstName[0]}${user.lastName[0]}`.toUpperCase()
+      : fullName.slice(0, 2).toUpperCase();
+
   return (
-    <div className="min-h-screen bg-blue-vlight flex text-navy">
-      {/* Sidebar Desktop compacte et efficace */}
-      <aside className="hidden lg:flex w-60 bg-white border-r border-navy/10 flex-col justify-between p-3.5 sticky top-0 h-screen">
-        <div className="space-y-3.5 overflow-y-auto pr-0.5">
-          <Link href="/" className="flex items-center gap-2 px-1.5 pt-0.5">
-            <Image src="/logo.png" alt="Ecole_AI" width={150} height={40} className="h-7 w-auto object-contain" />
-          </Link>
+    <div className="min-h-screen bg-[#f4f7f9] flex flex-col md:flex-row relative">
+      {/* 🚀 Barre de progression de navigation supérieure globale et instantanée sur chaque clic */}
+      <TopProgressBar />
 
-          {/* Profil carte compacte */}
-          <Link
-            href="/profil"
-            data-testid="sidebar-profile-card"
-            className="block bg-blue-vlight/60 hover:bg-blue-vlight rounded-xl p-2.5 border border-navy/10 transition-colors"
+      {/* Mobile Topbar */}
+      <div className="md:hidden bg-[#1a2e3b] text-white px-5 py-4 flex items-center justify-between sticky top-0 z-50 shadow-md">
+        <Link href="/" className="flex items-center gap-2">
+          <Image
+            src="/logo.png"
+            alt="École SoutienPlus"
+            width={140}
+            height={45}
+            className="h-8 w-auto brightness-0 invert object-contain"
+          />
+        </Link>
+        <div className="flex items-center gap-2.5">
+          <MessageIndicatorButton role={user.role} />
+          <NotificationBell />
+          <button
+            onClick={() => setMobileOpen(!mobileOpen)}
+            className="p-2 rounded-xl bg-white/10 text-white hover:bg-white/20 transition-colors cursor-pointer"
+            aria-label="Menu"
           >
-            <div className="text-[11px] font-black text-navy truncate">
-              {user.firstName} {user.lastName}
-            </div>
-            <div className="text-[10px] font-mono text-navy/60 truncate">@{user.pseudo}</div>
-            <div className="mt-1.5 flex items-center justify-between gap-1.5">
-              <span className="inline-block px-2 py-0.5 rounded-full bg-blue-600 text-white text-[9px] font-black uppercase truncate">
-                {ROLE_LABEL[user.role] || user.role}
-              </span>
-              <span className="text-[10px] font-bold text-orange shrink-0">Profil →</span>
-            </div>
-          </Link>
+            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
+      </div>
 
-          {/* Navigation compacte */}
-          <nav className="space-y-3">
-            {navGroups.map((group, gi) => (
-              <div key={gi}>
+      {/* Mobile Drawer Backdrop Overlay (Clic extérieur pour fermer immédiatement) */}
+      {mobileOpen && (
+        <div
+          onClick={() => setMobileOpen(false)}
+          className="md:hidden fixed inset-0 z-40 bg-navy/70 backdrop-blur-xs animate-in fade-in duration-200"
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Sidebar Desktop & Mobile Drawer — 100% Fixe sur la gauche */}
+      <aside
+        className={`fixed top-0 bottom-0 left-0 z-40 md:z-30 w-72 sm:w-80 md:w-72 max-w-[85vw] h-screen overflow-y-auto bg-[#1a2e3b] text-white flex flex-col justify-between p-6 transition-transform duration-300 shadow-2xl md:shadow-none md:translate-x-0 ${
+          mobileOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        {/* Top: Logo & Nav */}
+        <div>
+          <div className="mb-8 hidden md:block pt-2">
+            <Link href="/" className="block">
+              <Image
+                src="/logo.png"
+                alt="École SoutienPlus"
+                width={180}
+                height={55}
+                className="h-10 w-auto brightness-0 invert object-contain"
+              />
+            </Link>
+          </div>
+
+          {/* User Profile Card */}
+          <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5 mb-6 space-y-2.5">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-turquoise to-teal-dark text-white font-black flex items-center justify-center text-sm shadow-md shrink-0">
+                {initials}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-bold text-white truncate" title={fullName}>
+                  {fullName}
+                </div>
+                <div className="text-[11px] text-white/50 truncate" title={user.email || ""}>
+                  {user.email || ""}
+                </div>
+                <div className="mt-1">
+                  <span
+                    className={`inline-block text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full border ${getRoleBadgeStyle(
+                      user.role
+                    )}`}
+                  >
+                    {ROLE_LABEL[user.role]}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {user.className && (
+              <div className="pt-2 border-t border-white/10">
+                <div
+                  title={`Classe & Groupe : ${user.className}`}
+                  className="flex items-center gap-1.5 text-[11px] font-bold text-sky-200 bg-sky-500/15 border border-sky-400/30 px-2.5 py-1.5 rounded-xl w-full"
+                >
+                  <span className="shrink-0 text-xs">🏫</span>
+                  <span className="truncate flex-1 font-semibold">{user.className}</span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Nav groups avec séparations visuelles élégantes */}
+          <nav className="space-y-4">
+            {navGroups.map((group, groupIdx) => (
+              <div key={`group-${groupIdx}`} className="space-y-1">
                 {group.sectionTitle && (
-                  <div className="px-2.5 mb-1 text-[9px] font-black uppercase tracking-wider text-navy/45">
-                    {group.sectionTitle}
+                  <div className="flex items-center gap-2 px-3 pt-2 pb-1 text-[10px] font-black uppercase tracking-wider text-white/35 select-none">
+                    <span>{group.sectionTitle}</span>
+                    <div className="h-px bg-white/10 flex-1 ml-1" />
                   </div>
                 )}
-                <div className="space-y-0.5">
+                <div className="space-y-1">
                   {group.items.map((item) => {
-                    const active = pathname === item.href;
+                    const Icon = item.icon;
+                    const isRoot =
+                      item.href === "/admin" ||
+                      item.href === "/super-admin" ||
+                      item.href === "/prof" ||
+                      item.href === "/etudiant" ||
+                      item.href === "/parent";
+
+                    const isCurrent = isRoot
+                      ? pathname === item.href
+                      : pathname === item.href || pathname.startsWith(`${item.href}/`);
+
+                    const isPending = pendingHref === item.href;
+                    const isActive = isPending || (isCurrent && !pendingHref);
+
                     return (
                       <Link
                         key={item.href}
                         href={item.href}
-                        className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-all ${
-                          active
-                            ? "bg-navy text-white shadow-sm"
-                            : "text-navy/75 hover:bg-blue-vlight/70 hover:text-navy"
+                        onClick={() => {
+                          if (pathname !== item.href) {
+                            setPendingHref(item.href);
+                          }
+                          setMobileOpen(false);
+                        }}
+                        className={`flex items-center justify-between px-4 py-2.5 rounded-2xl text-sm font-bold transition-all relative group cursor-pointer ${
+                          isPending
+                            ? "bg-orange/90 text-white shadow-lg shadow-orange/20 ring-2 ring-orange/40 scale-[1.02]"
+                            : isActive
+                            ? "bg-orange text-white shadow-lg shadow-orange/20"
+                            : "text-white/70 hover:text-white hover:bg-white/5"
                         }`}
                       >
-                        <item.icon className={`w-3.5 h-3.5 shrink-0 ${active ? "text-turquoise" : "text-navy/50"}`} />
-                        <span className="truncate">{item.label}</span>
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <Icon className={`w-4 h-4 shrink-0 transition-transform ${isPending ? "scale-110" : ""}`} />
+                          <span className="truncate">{item.label}</span>
+                        </div>
+
+                        {/* Badge animé lors du clic sur l'élément */}
+                        {isPending && (
+                          <div className="flex items-center gap-1.5 text-[10px] font-black text-white bg-white/20 px-2 py-0.5 rounded-full shrink-0 shadow-2xs animate-pulse">
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                            <span>Ouverture...</span>
+                          </div>
+                        )}
                       </Link>
                     );
                   })}
@@ -255,64 +402,91 @@ export default function PlatformShell({
           </nav>
         </div>
 
-        <div className="space-y-1 pt-2.5 border-t border-navy/10">
+        {/* Bottom: Logout & Site Link */}
+        <div className="pt-6 border-t border-white/10 space-y-2">
+          <Link
+            href="/profil"
+            className="flex items-center gap-3 px-4 py-2.5 rounded-xl text-xs font-semibold text-white/70 hover:text-white hover:bg-white/5 transition-colors"
+          >
+            <UserCircle className="w-4 h-4 text-sky-300" />
+            <span>Mon Profil &amp; Mot de passe</span>
+          </Link>
+
           <Link
             href="/"
-            className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-navy/70 hover:bg-slate-100"
+            className="flex items-center gap-3 px-4 py-2.5 rounded-xl text-xs font-semibold text-white/60 hover:text-turquoise hover:bg-white/5 transition-colors"
           >
-            <Home className="w-3.5 h-3.5" />
-            <span>Site Vitrine</span>
+            <Sparkles className="w-4 h-4 text-turquoise" />
+            <span>Voir le site vitrine</span>
           </Link>
+
           <button
-            data-testid="logout-btn"
             onClick={handleLogout}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
+            disabled={loggingOut}
+            className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-xs font-bold text-white/80 hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-50 cursor-pointer"
           >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Déconnexion</span>
+            {loggingOut ? (
+              <Loader2 className="w-4 h-4 text-red-400 animate-spin" />
+            ) : (
+              <LogOut className="w-4 h-4 text-red-400" />
+            )}
+            <span>{loggingOut ? "Déconnexion..." : "Se déconnecter"}</span>
           </button>
         </div>
       </aside>
 
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Topbar Mobile */}
-        <header className="lg:hidden bg-white border-b border-navy/10 px-4 py-3 flex items-center justify-between sticky top-0 z-30">
-          <Link href="/">
-            <Image src="/logo.png" alt="Ecole_AI" width={140} height={38} className="h-8 w-auto object-contain" />
-          </Link>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-bold bg-blue-vlight px-2.5 py-1 rounded-full">
-              @{user.pseudo}
-            </span>
-            <button onClick={() => setMobileOpen(!mobileOpen)} className="p-2 rounded-xl bg-slate-100">
-              {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-            </button>
+      {/* Main Content Area with Desktop Top Bar */}
+      <main
+        className={`flex-1 md:ml-72 flex flex-col min-w-0 min-h-screen relative ${
+          user.role === "ETUDIANT" ? "bg-[#f4f7f9]/40" : "bg-[#f4f7f9]"
+        }`}
+      >
+        {/* Arrière-plan 3D Éducatif 100% Fixe dans le viewport pour l'espace Élève / Enfant */}
+        {user.role === "ETUDIANT" && (
+          <div
+            className="fixed inset-0 md:left-72 pointer-events-none z-0 opacity-35 transition-opacity duration-500"
+            style={{
+              backgroundImage: `url('/images/student-bg.jpg')`,
+              backgroundAttachment: "fixed",
+              backgroundPosition: "center center",
+              backgroundRepeat: "no-repeat",
+              backgroundSize: "cover",
+            }}
+            aria-hidden="true"
+          />
+        )}
+
+        {/* Desktop Top Header */}
+        <header className="hidden md:flex items-center justify-between px-8 lg:px-10 py-3.5 bg-white border-b border-navy/10 sticky top-0 z-20 shadow-xs">
+          <div className="flex items-center gap-2 text-xs font-bold text-navy/60">
+            {pendingHref ? (
+              <div className="flex items-center gap-2 text-orange font-bold animate-pulse">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-orange" />
+                <span>Chargement de la page...</span>
+              </div>
+            ) : (
+              <>
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span>École SoutienPlus</span>
+                <span className="text-navy/30">•</span>
+                <span className="text-navy/80 font-medium">Session sécurisée active</span>
+              </>
+            )}
+          </div>
+
+          <div className="flex items-center gap-3">
+            <MessageIndicatorButton role={user.role} />
+            <NotificationBell />
           </div>
         </header>
 
-        {mobileOpen && (
-          <div className="lg:hidden bg-white border-b border-navy/10 px-4 py-3 space-y-1">
-            {navGroups.flatMap((g) => g.items).map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileOpen(false)}
-                className="block py-2 text-xs font-bold text-navy"
-              >
-                {item.label}
-              </Link>
-            ))}
-            <button onClick={handleLogout} className="block py-2 text-xs font-bold text-rose-600">
-              Déconnexion
-            </button>
-          </div>
-        )}
+        <div className="flex-1 p-3.5 sm:p-6 md:p-8 lg:p-10 max-w-7xl w-full mx-auto pb-24 md:pb-12 relative z-10">
+          {children}
+        </div>
+      </main>
 
-        <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">
-          {children({ user })}
-        </main>
-      </div>
+      {/* 📱 Barre de navigation fixe inférieure sur Mobile (Bottom Tab Bar) */}
+      <MobileBottomNav role={user.role} />
     </div>
   );
 }

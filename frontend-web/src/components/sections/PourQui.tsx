@@ -1,84 +1,197 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { GraduationCap, BookOpen, Award, Briefcase, Sparkles } from "lucide-react";
+import Image from "next/image";
+import {
+  BookOpen,
+  Calendar,
+  GraduationCap,
+  UserCheck,
+  ArrowRight,
+  Sparkles,
+  CheckCircle2,
+  Clock,
+  Users,
+} from "lucide-react";
 
-const CYCLES = [
+const FORMULES = [
   {
-    code: "1AP – 5AP",
-    title: "Cycle Primaire",
-    subtitle: "Fondamentaux & Examen 5e",
-    description: "Consolidation de la lecture, expression arabe/française, calcul mental et préparation sereine au passage au CEM.",
-    icon: BookOpen,
-    color: "bg-blue-50 text-blue-600 border-blue-200",
+    id: "soutien-regulier",
+    badge: "Suivi Annuel",
+    badgeColor: "bg-blue-50 text-blue-700 border-blue-200",
+    title: "Soutien Régulier",
+    subtitle: "Consolidation hebdomadaire",
+    description: "Un suivi régulier toute l'année pour consolider les acquis, combler les lacunes et gagner en autonomie.",
+    image: "/images/teen-studying.jpg",
+    features: [
+      "Petits groupes de 4 à 6 élèves ou binôme",
+      "Méthodologie de travail & aide aux devoirs",
+      "Bilan d'évolution mensuel transmis aux parents",
+      "Accès aux replays des séances 24/7",
+    ],
+    ctaText: "Choisir le soutien régulier",
   },
   {
-    code: "1AM – 4AM",
-    title: "Collège / Moyen (BEM)",
-    subtitle: "Préparation au BEM",
-    description: "Méthodologie rigoureuse en Mathématiques, Physique et Langues avec entraînement intensif sur sujets types BEM.",
-    icon: GraduationCap,
-    color: "bg-teal-50 text-teal-600 border-teal-200",
+    id: "stages-intensifs",
+    badge: "Vacances Scolaires",
+    badgeColor: "bg-teal-50 text-teal-700 border-teal-200",
+    title: "Stages Intensifs",
+    subtitle: "Remise à niveau rapide",
+    description: "Des modules de 10h à 20h pendant les congés (Toussaint, Hiver, Printemps) pour booster les résultats.",
+    image: "/images/hero-online-group.jpg",
+    features: [
+      "Programme ciblé par notion difficile",
+      "Fiches de synthèse & astuces d'examen",
+      "Exercices d'application approfondis",
+      "Émulation positive et motivation renforcée",
+    ],
+    ctaText: "Découvrir les stages vacances",
   },
   {
-    code: "1AS – 3AS",
-    title: "Lycée (BAC)",
-    subtitle: "Sciences Exp., Maths & Tech",
-    description: "Maîtrise des chapitres clés, séries TD approfondies, examens blancs mensuels et stages intensifs pour la mention.",
-    icon: Award,
-    color: "bg-indigo-50 text-indigo-600 border-indigo-200",
+    id: "examens",
+    badge: "Objectif Mention",
+    badgeColor: "bg-indigo-50 text-indigo-700 border-indigo-200",
+    title: "Préparation Examens",
+    subtitle: "Brevet, Bac & Concours",
+    description: "Entraînement complet aux épreuves écrites et orales pour décrocher la mention ou réussir son entrée en prépa.",
+    image: "/images/hero-student-tablet.jpg",
+    features: [
+      "Annales corrigées et barèmes officiels",
+      "Préparation spécifique au Grand Oral",
+      "Gestion du temps et du stress en examen",
+      "Examens blancs corrigés avec notation détaillée",
+    ],
+    ctaText: "Préparer un examen",
   },
   {
-    code: "ADULTE",
-    title: "Formation Continue",
-    subtitle: "Informatique, IA & Langues",
-    description: "Ateliers pratiques en laboratoire (Python, développement Web, bases de l'IA) et perfectionnement professionnel.",
-    icon: Briefcase,
-    color: "bg-emerald-50 text-emerald-600 border-emerald-200",
+    id: "particuliers",
+    badge: "100% Individualisé",
+    badgeColor: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    title: "Cours Particuliers",
+    subtitle: "En tête-à-tête avec un expert",
+    description: "Un enseignant dédié exclusivement à votre enfant, à son rythme, pour un déblocage rapide et ciblé.",
+    image: "/images/girl-tablet.jpg",
+    features: [
+      "Tuteur sélectionné selon le profil de l'élève",
+      "Horaires et fréquences entièrement flexibles",
+      "Focus sur les points de blocage précis",
+      "Disponibilité en centre ou en visioconférence HD",
+    ],
+    ctaText: "Demander un cours particulier",
   },
 ];
 
-export default function PourQui() {
+export default function NosOffres() {
   return (
-    <section id="cycles" className="py-16 md:py-24 bg-white relative">
+    <section id="offres" className="py-20 md:py-28 bg-slate-50 relative">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center max-w-3xl mx-auto mb-14">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold uppercase tracking-wider mb-3">
-            <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-            <span>Référentiel Pédagogique Algérien (E05 &amp; E24)</span>
+        
+        {/* Header */}
+        <div className="text-center max-w-3xl mx-auto mb-16">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-xs font-bold uppercase tracking-wider mb-3">
+            <Sparkles className="w-3.5 h-3.5 text-teal-600" />
+            <span>Formules Adaptées à Chaque Besoin</span>
           </div>
           <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">
-            Un accompagnement adapté à chaque palier
+            Nos offres de soutien scolaire
           </h2>
-          <p className="text-base text-slate-600 mt-3 leading-relaxed">
-            Du primaire jusqu&apos;à la formation continue, chaque apprenant suit un programme aligné sur les exigences nationales.
+          <p className="text-base sm:text-lg text-slate-600 mt-3 font-normal leading-relaxed">
+            Découvrez nos programmes conçus par des pédagogues pour accompagner votre enfant
+            vers l&apos;autonomie et l&apos;excellence académique.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {CYCLES.map((c, idx) => (
+        {/* Grille 4 Formules */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+          {FORMULES.map((f, i) => (
             <motion.div
-              key={c.code}
-              initial={{ opacity: 0, y: 16 }}
+              key={f.id}
+              initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
-              transition={{ duration: 0.4, delay: idx * 0.08 }}
-              className="rounded-3xl border border-slate-200/80 bg-slate-50/70 p-6 hover:bg-white hover:shadow-xl transition-all"
+              transition={{ duration: 0.4, delay: i * 0.1 }}
+              className="bg-white rounded-3xl overflow-hidden border border-slate-200/80 shadow-md hover:shadow-xl hover:-translate-y-1 transition-all flex flex-col justify-between group"
             >
-              <div className="flex items-center justify-between mb-4">
-                <div className={`w-11 h-11 rounded-2xl border flex items-center justify-center ${c.color}`}>
-                  <c.icon className="w-5 h-5" />
+              <div>
+                {/* Photo de tête de carte */}
+                <div className="relative h-44 w-full bg-slate-100 overflow-hidden">
+                  <Image
+                    src={f.image}
+                    alt={f.title}
+                    fill
+                    className="object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                  <div className="absolute top-3 left-3">
+                    <span className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full border shadow-xs ${f.badgeColor}`}>
+                      {f.badge}
+                    </span>
+                  </div>
                 </div>
-                <span className="text-xs font-black font-mono text-slate-700 bg-white px-2.5 py-1 rounded-full border border-slate-200">
-                  {c.code}
-                </span>
+
+                {/* Contenu */}
+                <div className="p-6">
+                  <h3 className="text-lg font-black text-slate-900 tracking-tight">
+                    {f.title}
+                  </h3>
+                  <div className="text-xs font-semibold text-blue-600 mt-0.5">
+                    {f.subtitle}
+                  </div>
+                  <p className="text-xs text-slate-600 mt-3 leading-relaxed">
+                    {f.description}
+                  </p>
+
+                  <div className="mt-5 pt-4 border-t border-slate-100 space-y-2.5">
+                    {f.features.map((feat, idx) => (
+                      <div key={idx} className="flex items-start gap-2 text-[11px] text-slate-700 font-medium">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 shrink-0 mt-0.5" />
+                        <span>{feat}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
-              <h3 className="text-lg font-black text-slate-900">{c.title}</h3>
-              <div className="text-xs font-bold text-blue-600 mt-0.5">{c.subtitle}</div>
-              <p className="text-xs text-slate-600 mt-2.5 leading-relaxed">{c.description}</p>
+
+              {/* Bouton d'action bas */}
+              <div className="p-6 pt-0">
+                <a
+                  href="#contact"
+                  className="w-full py-3 rounded-2xl bg-slate-50 hover:bg-blue-600 text-slate-800 hover:text-white border border-slate-200 hover:border-blue-600 text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs"
+                >
+                  <span>{f.ctaText}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </a>
+              </div>
             </motion.div>
           ))}
         </div>
+
+        {/* Bannière Bilan Pédagogique Offert */}
+        <div className="mt-14 bg-gradient-to-r from-blue-900 via-blue-950 to-slate-900 rounded-3xl p-8 sm:p-10 text-white shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-6 border border-blue-500/20">
+          <div>
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/20 text-blue-300 text-xs font-bold uppercase tracking-wider mb-2">
+              <Sparkles className="w-3.5 h-3.5 text-blue-400" />
+              <span>Diagnostic Sans Engagement</span>
+            </div>
+            <h3 className="text-2xl font-black">
+              Vous hésitez sur la formule adaptée à votre enfant ?
+            </h3>
+            <p className="text-sm text-slate-300 mt-1 max-w-xl">
+              Nos conseillers pédagogiques réalisent un bilan personnalisé gratuit de 30 minutes
+              pour évaluer le niveau et définir le plan d&apos;action idéal.
+            </p>
+          </div>
+
+          <div className="shrink-0">
+            <a
+              href="#contact"
+              className="px-6 py-3.5 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs uppercase tracking-wider shadow-lg shadow-blue-600/30 transition-all inline-flex items-center gap-2"
+            >
+              <span>Demander un bilan gratuit</span>
+              <ArrowRight className="w-4 h-4" />
+            </a>
+          </div>
+        </div>
+
       </div>
     </section>
   );

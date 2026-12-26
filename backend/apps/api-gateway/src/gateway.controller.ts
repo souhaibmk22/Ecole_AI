@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -9,15 +10,21 @@ import {
   Patch,
   Post,
   Query,
+  Res,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ClientProxy } from '@nestjs/microservices';
 import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { Response } from 'express';
 import { firstValueFrom, catchError, throwError } from 'rxjs';
 import {
   AUTH_PATTERNS,
   CATALOGUE_PATTERNS,
   INSCRIPTION_PATTERNS,
   MICROSERVICE_TOKENS,
+  PEDAGOGIE_PATTERNS,
   SCOLARITE_PATTERNS,
 } from '@app/common';
 import { MinioStorageService } from './minio.service';
@@ -29,6 +36,7 @@ export class GatewayController {
     @Inject(MICROSERVICE_TOKENS.CATALOGUE) private readonly catalogueClient: ClientProxy,
     @Inject(MICROSERVICE_TOKENS.INSCRIPTION) private readonly inscriptionClient: ClientProxy,
     @Inject(MICROSERVICE_TOKENS.SCOLARITE) private readonly scolariteClient: ClientProxy,
+    @Inject(MICROSERVICE_TOKENS.PEDAGOGIE) private readonly pedagogieClient: ClientProxy,
     private readonly minioService: MinioStorageService,
   ) {}
 
@@ -279,6 +287,18 @@ export class GatewayController {
   }
 
   @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
+  @Patch('payments/:scheduleId/status')
+  @ApiOperation({ summary: 'Marquer une échéance comme PAYE, EN_ATTENTE ou EN_RETARD (Admin)' })
+  updatePaymentStatus(@Param('scheduleId') scheduleId: string, @Body() body: any) {
+    return this.sendRpc(this.inscriptionClient, INSCRIPTION_PATTERNS.UPDATE_PAYMENT_STATUS, {
+      scheduleId,
+      status: body.status,
+      method: body.method,
+      recordedById: body.recordedById,
+    });
+  }
+
+  @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
   @Patch('enrollments/:id/access-status')
   @ApiOperation({ summary: 'Mettre à jour la matrice des 4 statuts (Agent Administratif)' })
   updateAccessStatus(@Param('id') id: string, @Body() body: any) {
@@ -494,6 +514,41 @@ export class GatewayController {
   }
 
   @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
+  @Get('scolarite/attendance/paginated')
+  @ApiOperation({
+    summary: 'Historique haute volumétrie des présences (élèves ou profs) paginé serveur + stats SQL + cache Redis',
+  })
+  getAttendancePaginated(
+    @Query('target') target?: 'STUDENTS' | 'TEACHERS',
+    @Query('studentId') studentId?: string,
+    @Query('parentId') parentId?: string,
+    @Query('teacherId') teacherId?: string,
+    @Query('classGroupId') classGroupId?: string,
+    @Query('subjectId') subjectId?: string,
+    @Query('status') status?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.GET_ATTENDANCE_PAGINATED, {
+      target,
+      studentId,
+      parentId,
+      teacherId,
+      classGroupId,
+      subjectId,
+      status,
+      from,
+      to,
+      search,
+      page: page ? Number(page) : 1,
+      limit: limit ? Number(limit) : 12,
+    });
+  }
+
+  @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
   @Get('scolarite/audit-logs')
   listAuditLogs(@Query('limit') limit?: string) {
     return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.LIST_AUDIT_LOGS, {
@@ -505,5 +560,368 @@ export class GatewayController {
   @Get('scolarite/notifications/:userId')
   listNotifications(@Param('userId') userId: string) {
     return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.LIST_NOTIFICATIONS, { userId });
+  }
+
+  @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
+  @Patch('scolarite/notifications/:id/read')
+  markNotificationRead(@Param('id') id: string, @Body() body: { userId?: string }) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.MARK_NOTIFICATION_READ, {
+      id,
+      userId: body?.userId,
+    });
+  }
+
+  @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
+  @Post('scolarite/notifications/:userId/read-all')
+  markAllNotificationsRead(@Param('userId') userId: string) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.MARK_ALL_NOTIFICATIONS_READ, {
+      userId,
+    });
+  }
+
+  @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
+  @Get('scolarite/availabilities')
+  @ApiQuery({ name: 'teacherId', required: false })
+  @ApiOperation({ summary: 'Consulter les disponibilités hebdomadaires des enseignants (cache Redis)' })
+  listAvailabilities(@Query('teacherId') teacherId?: string) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.LIST_AVAILABILITIES, { teacherId });
+  }
+
+  @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
+  @Post('scolarite/availabilities')
+  @ApiOperation({ summary: 'Saisir un créneau de disponibilité hebdomadaire (Enseignant)' })
+  createAvailability(@Body() body: any) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.CREATE_AVAILABILITY, body);
+  }
+
+  @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
+  @Delete('scolarite/availabilities/:id')
+  deleteAvailability(@Param('id') id: string, @Query('actorId') actorId?: string) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.DELETE_AVAILABILITY, { id, actorId });
+  }
+
+  // ==================== BILANS FINANCIERS & FACTURES/REÇUS PDF (MS-Inscription) ====================
+
+  @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
+  @Get('finances/summary')
+  @ApiOperation({ summary: 'Bilan financier agrégé en DA (recettes mensuelles, retards paginés, modes)' })
+  getFinancesSummary(
+    @Query('overduePage') overduePage?: string,
+    @Query('overdueLimit') overdueLimit?: string,
+  ) {
+    return this.sendRpc(this.inscriptionClient, INSCRIPTION_PATTERNS.GET_FINANCES_SUMMARY, {
+      overduePage: overduePage ? Number(overduePage) : 1,
+      overdueLimit: overdueLimit ? Number(overdueLimit) : 10,
+    });
+  }
+
+  @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
+  @Get('enrollments/:id/receipt')
+  @ApiOperation({ summary: 'Données complètes d’une facture / reçu officiel en Dinars (DA)' })
+  getReceiptDetails(@Param('id') id: string) {
+    return this.sendRpc(this.inscriptionClient, INSCRIPTION_PATTERNS.GET_RECEIPT_DETAILS, {
+      enrollmentId: id,
+    });
+  }
+
+  // ==================== STOCKAGE MINIO S3 (UPLOAD & STREAMING) ====================
+
+  @ApiTags('Stockage Objet S3 (MinIO)')
+  @Post('storage/upload')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 30 * 1024 * 1024 } }))
+  @ApiOperation({ summary: 'Téléverser un fichier (PDF, vidéo, copie devoir, document) sur MinIO S3' })
+  async uploadFile(@UploadedFile() file: any, @Body('bucket') bucket?: string) {
+    if (!file || !file.buffer) {
+      throw new BadRequestException('Aucun fichier reçu.');
+    }
+    return this.minioService.uploadBuffer({
+      bucket: bucket || 'ecole-courses',
+      originalName: file.originalname,
+      buffer: file.buffer,
+      mimeType: file.mimetype,
+    });
+  }
+
+  @ApiTags('Stockage Objet S3 (MinIO)')
+  @Post('storage/upload-base64')
+  @ApiOperation({ summary: 'Téléverser un fichier encodé en Base64 vers MinIO S3' })
+  async uploadBase64(
+    @Body() body: { bucket?: string; fileName: string; base64: string; mimeType?: string },
+  ) {
+    if (!body?.base64 || !body?.fileName) {
+      throw new BadRequestException('fileName et base64 sont obligatoires.');
+    }
+    const cleanBase64 = body.base64.includes(',') ? body.base64.split(',')[1] : body.base64;
+    const buffer = Buffer.from(cleanBase64, 'base64');
+    return this.minioService.uploadBuffer({
+      bucket: body.bucket || 'ecole-courses',
+      originalName: body.fileName,
+      buffer,
+      mimeType: body.mimeType,
+    });
+  }
+
+  @ApiTags('Stockage Objet S3 (MinIO)')
+  @Get('storage/file/:bucket/:key')
+  @ApiOperation({ summary: 'Consulter ou télécharger un fichier stocké sur MinIO S3 avec cache HTTP' })
+  async streamFile(
+    @Param('bucket') bucket: string,
+    @Param('key') key: string,
+    @Query('download') download: string,
+    @Res() res: Response,
+  ) {
+    const obj = await this.minioService.getObjectStream(bucket, key);
+    res.setHeader('Content-Type', obj.mimeType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    const disposition = download === '1' ? 'attachment' : 'inline';
+    res.setHeader(
+      'Content-Disposition',
+      `${disposition}; filename="${encodeURIComponent(obj.fileName)}"`,
+    );
+    obj.stream.pipe(res);
+  }
+
+  // ==================== MS-PEDAGOGIE : COURS, DEVOIRS & MESSAGERIE ====================
+
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Get('pedagogie/materials')
+  @ApiOperation({ summary: 'Lister les supports de cours paginés (F02.6 + cadenas options payantes + cache Redis)' })
+  listMaterials(
+    @Query('subjectId') subjectId?: string,
+    @Query('classGroupId') classGroupId?: string,
+    @Query('authorId') authorId?: string,
+    @Query('studentId') studentId?: string,
+    @Query('materialType') materialType?: string,
+    @Query('isPreSession') isPreSession?: string,
+    @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.LIST_MATERIALS, {
+      subjectId,
+      classGroupId,
+      authorId,
+      studentId,
+      materialType,
+      isPreSession,
+      search,
+      page: page ? Number(page) : 1,
+      limit: limit ? Number(limit) : 12,
+    });
+  }
+
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Post('pedagogie/materials')
+  createMaterial(@Body() body: any) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.CREATE_MATERIAL, body);
+  }
+
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Patch('pedagogie/materials/:id')
+  updateMaterial(@Param('id') id: string, @Body() body: any) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.UPDATE_MATERIAL, { id, ...body });
+  }
+
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Delete('pedagogie/materials/:id')
+  deleteMaterial(@Param('id') id: string, @Query('actorId') actorId?: string) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.DELETE_MATERIAL, { id, actorId });
+  }
+
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Post('pedagogie/materials/:id/view')
+  recordMaterialView(@Param('id') id: string, @Body() body: { studentId: string }) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.RECORD_MATERIAL_VIEW, {
+      materialId: id,
+      studentId: body.studentId,
+    });
+  }
+
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Post('pedagogie/materials/:id/unlock')
+  unlockPaidMaterial(
+    @Param('id') id: string,
+    @Body() body: { studentId: string; actorId?: string },
+  ) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.UNLOCK_PAID_MATERIAL, {
+      materialId: id,
+      studentId: body.studentId,
+      actorId: body.actorId,
+    });
+  }
+
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Get('pedagogie/assignments')
+  @ApiOperation({ summary: 'Lister les devoirs paginés (Fichier, QCM, Vrai/Faux) avec statut de remise élève et cache Redis' })
+  listAssignments(
+    @Query('subjectId') subjectId?: string,
+    @Query('classGroupId') classGroupId?: string,
+    @Query('teacherId') teacherId?: string,
+    @Query('studentId') studentId?: string,
+    @Query('assignmentType') assignmentType?: string,
+    @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.LIST_ASSIGNMENTS, {
+      subjectId,
+      classGroupId,
+      teacherId,
+      studentId,
+      assignmentType,
+      search,
+      page: page ? Number(page) : 1,
+      limit: limit ? Number(limit) : 12,
+    });
+  }
+
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Post('pedagogie/assignments')
+  createAssignment(@Body() body: any) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.CREATE_ASSIGNMENT, body);
+  }
+
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Patch('pedagogie/assignments/:id')
+  updateAssignment(@Param('id') id: string, @Body() body: any) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.UPDATE_ASSIGNMENT, { id, ...body });
+  }
+
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Post('pedagogie/assignments/:id/solution')
+  publishSolution(@Param('id') id: string, @Body() body: any) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.PUBLISH_SOLUTION, { id, ...body });
+  }
+
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Delete('pedagogie/assignments/:id')
+  deleteAssignment(@Param('id') id: string, @Query('actorId') actorId?: string) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.DELETE_ASSIGNMENT, { id, actorId });
+  }
+
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Get('pedagogie/assignments/:id/submissions')
+  listSubmissions(@Param('id') id: string) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.LIST_SUBMISSIONS, {
+      assignmentId: id,
+    });
+  }
+
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Post('pedagogie/assignments/:id/submit')
+  submitAssignment(@Param('id') id: string, @Body() body: any) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.SUBMIT_ASSIGNMENT, {
+      assignmentId: id,
+      ...body,
+    });
+  }
+
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Post('pedagogie/submissions/:id/grade')
+  gradeSubmission(@Param('id') id: string, @Body() body: any) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.GRADE_SUBMISSION, {
+      submissionId: id,
+      ...body,
+    });
+  }
+
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Get('pedagogie/students/:studentId/grades')
+  getStudentGrades(@Param('studentId') studentId: string) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.GET_STUDENT_GRADES, { studentId });
+  }
+
+  // ==================== MESSAGERIE INTERNE ====================
+
+  @ApiTags('Messagerie Interne (MS-Pedagogie)')
+  @Get('messages/conversations')
+  listConversations(@Query('userId') userId: string) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.LIST_CONVERSATIONS, { userId });
+  }
+
+  @ApiTags('Messagerie Interne (MS-Pedagogie)')
+  @Get('messages/supervision')
+  @ApiOperation({
+    summary: 'Supervision administrative (Protection des mineurs) : consulter tous les échanges impliquant des élèves',
+  })
+  listSupervisedConversations(
+    @Query('actorId') actorId: string,
+    @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.LIST_SUPERVISED_CONVERSATIONS, {
+      actorId,
+      search,
+      page: page ? Number(page) : 1,
+      limit: limit ? Number(limit) : 20,
+    });
+  }
+
+  @ApiTags('Messagerie Interne (MS-Pedagogie)')
+  @Post('messages/direct')
+  getOrCreateDirect(
+    @Body() body: { userId: string; targetUserId: string; initialSubject?: string },
+  ) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.GET_OR_CREATE_DIRECT, body);
+  }
+
+  @ApiTags('Messagerie Interne (MS-Pedagogie)')
+  @Post('messages/supervised')
+  @ApiOperation({
+    summary: 'Créer ou ouvrir un échange pédagogique encadré (Élève mineur + Enseignant + Administration + Parent)',
+  })
+  createSupervisedConversation(
+    @Body() body: { actorId: string; studentId: string; teacherId: string; subject?: string },
+  ) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.CREATE_SUPERVISED_CONVERSATION, body);
+  }
+
+  @ApiTags('Messagerie Interne (MS-Pedagogie)')
+  @Post('messages/class')
+  createClassConversation(
+    @Body() body: { classGroupId: string; title?: string; actorId: string },
+  ) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.CREATE_CLASS_CONVERSATION, body);
+  }
+
+  @ApiTags('Messagerie Interne (MS-Pedagogie)')
+  @Get('messages/conversations/:id/messages')
+  listMessages(
+    @Param('id') id: string,
+    @Query('userId') userId?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.LIST_MESSAGES, {
+      conversationId: id,
+      userId,
+      page: page ? Number(page) : 1,
+      limit: limit ? Number(limit) : 40,
+    });
+  }
+
+  @ApiTags('Messagerie Interne (MS-Pedagogie)')
+  @Post('messages/conversations/:id/messages')
+  sendMessage(@Param('id') id: string, @Body() body: any) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.SEND_MESSAGE, {
+      conversationId: id,
+      ...body,
+    });
+  }
+
+  @ApiTags('Messagerie Interne (MS-Pedagogie)')
+  @Post('messages/conversations/:id/read')
+  markConversationRead(@Param('id') id: string, @Body() body: { userId: string }) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.MARK_CONVERSATION_READ, {
+      conversationId: id,
+      userId: body.userId,
+    });
+  }
+
+  @ApiTags('Messagerie Interne (MS-Pedagogie)')
+  @Get('messages/unread/:userId')
+  getUnreadCount(@Param('userId') userId: string) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.GET_UNREAD_COUNT, { userId });
   }
 }

@@ -1,23 +1,19 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { OfferDto } from "@/lib/api";
 
 export interface OfferItem {
   id: string;
-  code: string;
   title: string;
-  titleAr?: string | null;
-  category: "INITIALE" | "CONTINUE" | "SOUTIEN";
+  category: "soutien_regulier" | "stage_intensif" | "preparation_examens" | "cours_particulier";
   categoryLabel: string;
-  offerKind: "UNITE" | "PACKAGE" | "ABONNEMENT";
-  level: string;
+  level: "primaire" | "college" | "lycee" | "superieur";
   levelLabel: string;
   subject: string;
+  format: "collectif" | "individuel";
   formatLabel: string;
-  price: number; // En Dinars Algériens (DA)
-  originalPrice?: number | null;
-  priceUnit: string;
+  price: number;
+  priceUnit: string; // "mois", "stage", "heure"
   monthlyRate?: number;
   quarterlyRate?: number;
   durationLabel: string;
@@ -26,57 +22,11 @@ export interface OfferItem {
     name: string;
     role: string;
     experience: string;
+    avatarUrl?: string;
   };
   description: string;
   objectives: string[];
   recommended?: boolean;
-}
-
-export function mapOfferDtoToItem(dto: OfferDto): OfferItem {
-  const categoryLabels: Record<string, string> = {
-    SOUTIEN: "Soutien scolaire",
-    INITIALE: "Formation initiale",
-    CONTINUE: "Formation continue",
-  };
-  const firstSubject = dto.offerSubjects?.[0]?.subject;
-  const firstTeacher = firstSubject?.teacherSubjects?.[0]?.teacher;
-  const teacherName = firstTeacher
-    ? `Prof. ${firstTeacher.firstName} ${firstTeacher.lastName}`
-    : "Équipe Pédagogique SBA";
-
-  const isAnnual = dto.durationType === "ANNEE";
-  const isTrimestre = dto.durationType === "TRIMESTRE";
-
-  return {
-    id: dto.id,
-    code: dto.code,
-    title: dto.title,
-    titleAr: dto.titleAr,
-    category: dto.trainingType,
-    categoryLabel: categoryLabels[dto.trainingType] || dto.trainingType,
-    offerKind: dto.offerKind,
-    level: dto.levelCode,
-    levelLabel: dto.level?.labelFr || dto.levelCode,
-    subject: firstSubject?.name || dto.title,
-    formatLabel: `${dto.offerKind} • ${dto.unitFormat.replace("_", " ")}`,
-    price: dto.priceDa,
-    originalPrice: dto.originalPriceDa,
-    priceUnit: isAnnual ? "an" : isTrimestre ? "trimestre" : "mois",
-    monthlyRate: dto.priceDa,
-    quarterlyRate: isAnnual || isTrimestre ? dto.priceDa : Math.round(dto.priceDa * 3 * 0.9),
-    durationLabel: `${dto.sessionsCount} séances • ${dto.hoursPerWeek}h/sem.`,
-    schedule: dto.scheduleSummary || "Planning flexible (Sidi Bel Abbès / En ligne)",
-    teacher: {
-      name: teacherName,
-      role: "Enseignant certifié — Programmes officiels MEN",
-      experience: "Encadrement BEM / BAC",
-    },
-    description: dto.description,
-    objectives: dto.objectives?.length
-      ? dto.objectives
-      : ["Maîtrise complète du programme officiel algérien", "Séries d'exercices corrigés et examens blancs"],
-    recommended: dto.recommended,
-  };
 }
 
 export interface CartItem {
@@ -85,8 +35,6 @@ export interface CartItem {
   computedPrice: number;
   includeExtraResources: boolean;
 }
-
-export const EXTRA_RESOURCES_PRICE_DA = 1500;
 
 interface CartContextType {
   items: CartItem[];
@@ -114,29 +62,34 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [isOpen, setIsOpen] = useState(false);
   const [activeOfferModal, setActiveOfferModal] = useState<OfferItem | null>(null);
 
+  // Charger depuis localStorage au démarrage si disponible
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("ecole_ai_cart_v1");
-      if (saved) setItems(JSON.parse(saved));
+      const saved = localStorage.getItem("soutienplus_cart");
+      if (saved) {
+        setItems(JSON.parse(saved));
+      }
     } catch {}
   }, []);
 
+  // Sauvegarder
   useEffect(() => {
     try {
-      localStorage.setItem("ecole_ai_cart_v1", JSON.stringify(items));
+      localStorage.setItem("soutienplus_cart", JSON.stringify(items));
     } catch {}
   }, [items]);
 
   const openCart = () => setIsOpen(true);
   const closeCart = () => setIsOpen(false);
   const setIsCartOpen = (open: boolean) => setIsOpen(open);
+
   const openOfferModal = (offer: OfferItem) => setActiveOfferModal(offer);
   const closeOfferModal = () => setActiveOfferModal(null);
 
   const calculateItemPrice = (
     offer: OfferItem,
     billingCycle: "mensuel" | "trimestre" | "unique",
-    extraResources: boolean,
+    extraResources: boolean
   ) => {
     let price = offer.price;
     if (billingCycle === "trimestre" && offer.quarterlyRate) {
@@ -144,58 +97,69 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } else if (billingCycle === "mensuel" && offer.monthlyRate) {
       price = offer.monthlyRate;
     }
-    if (extraResources) price += EXTRA_RESOURCES_PRICE_DA;
+    if (extraResources) {
+      price += 1500;
+    }
     return price;
   };
 
   const addToCart = (
     offer: OfferItem,
-    billingCycle: "mensuel" | "trimestre" | "unique" = "mensuel",
-    extraResources = false,
+    billingCycle: "mensuel" | "trimestre" | "unique" = offer.priceUnit === "mois" ? "trimestre" : "unique",
+    extraResources: boolean = false
   ) => {
+    const computedPrice = calculateItemPrice(offer, billingCycle, extraResources);
+
     setItems((prev) => {
-      if (prev.some((i) => i.offer.id === offer.id)) {
-        return prev;
+      const existing = prev.find((it) => it.offer.id === offer.id);
+      if (existing) {
+        return prev.map((it) =>
+          it.offer.id === offer.id
+            ? { ...it, billingCycle, computedPrice, includeExtraResources: extraResources }
+            : it
+        );
       }
-      const computedPrice = calculateItemPrice(offer, billingCycle, extraResources);
       return [...prev, { offer, billingCycle, computedPrice, includeExtraResources: extraResources }];
     });
-  };
 
-  const removeFromCart = (offerId: string) => {
-    setItems((prev) => prev.filter((item) => item.offer.id !== offerId));
+    setIsOpen(true);
   };
 
   const updateCycle = (offerId: string, billingCycle: "mensuel" | "trimestre") => {
     setItems((prev) =>
-      prev.map((item) =>
-        item.offer.id === offerId
-          ? {
-              ...item,
-              billingCycle,
-              computedPrice: calculateItemPrice(item.offer, billingCycle, item.includeExtraResources),
-            }
-          : item,
-      ),
+      prev.map((it) => {
+        if (it.offer.id === offerId) {
+          const computedPrice = calculateItemPrice(it.offer, billingCycle, it.includeExtraResources);
+          return { ...it, billingCycle, computedPrice };
+        }
+        return it;
+      })
     );
   };
 
   const toggleExtraResources = (offerId: string) => {
     setItems((prev) =>
-      prev.map((item) => {
-        if (item.offer.id !== offerId) return item;
-        const nextExtra = !item.includeExtraResources;
-        return {
-          ...item,
-          includeExtraResources: nextExtra,
-          computedPrice: calculateItemPrice(item.offer, item.billingCycle, nextExtra),
-        };
-      }),
+      prev.map((it) => {
+        if (it.offer.id === offerId) {
+          const nextVal = !it.includeExtraResources;
+          const computedPrice = calculateItemPrice(it.offer, it.billingCycle, nextVal);
+          return { ...it, includeExtraResources: nextVal, computedPrice };
+        }
+        return it;
+      })
     );
   };
 
-  const clearCart = () => setItems([]);
+  const removeFromCart = (offerId: string) => {
+    setItems((prev) => prev.filter((it) => it.offer.id !== offerId));
+  };
+
+  const clearCart = () => {
+    setItems([]);
+  };
+
   const totalPrice = items.reduce((sum, item) => sum + item.computedPrice, 0);
+  const itemCount = items.length;
 
   return (
     <CartContext.Provider
@@ -215,7 +179,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         openOfferModal,
         closeOfferModal,
         totalPrice,
-        itemCount: items.length,
+        itemCount,
       }}
     >
       {children}
@@ -224,7 +188,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 }
 
 export function useCart() {
-  const ctx = useContext(CartContext);
-  if (!ctx) throw new Error("useCart must be used within CartProvider");
-  return ctx;
+  const context = useContext(CartContext);
+  if (!context) {
+    throw new Error("useCart must be used within a CartProvider");
+  }
+  return context;
 }

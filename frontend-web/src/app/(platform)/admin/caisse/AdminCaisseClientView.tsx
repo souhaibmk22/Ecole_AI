@@ -1,0 +1,591 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  BarChart3,
+  CalendarCheck,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  CreditCard,
+  Loader2,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Shield,
+  Sparkles,
+  TrendingUp,
+  Wallet,
+} from "lucide-react";
+import { formatDa, gatewayFetch } from "@/lib/api";
+import StatCard from "@/components/platform/StatCard";
+import ReceiptPrintModal from "@/components/platform/ReceiptPrintModal";
+
+type AccessStatus =
+  | "VALIDE_AUTORISE"
+  | "VALIDE_NON_AUTORISE"
+  | "NON_VALIDE_AUTORISE"
+  | "NON_VALIDE_NON_AUTORISE";
+
+const STATUS_OPTIONS: { value: AccessStatus; label: string; badge: string }[] = [
+  { value: "VALIDE_AUTORISE", label: "Validé & Autorisé", badge: "bg-emerald-100 text-emerald-800" },
+  { value: "VALIDE_NON_AUTORISE", label: "Validé mais Non Autorisé", badge: "bg-amber-100 text-amber-800" },
+  { value: "NON_VALIDE_AUTORISE", label: "Dérogation Autorisée", badge: "bg-blue-100 text-sky-900" },
+  { value: "NON_VALIDE_NON_AUTORISE", label: "Non Validé & Bloqué", badge: "bg-rose-100 text-rose-800" },
+];
+
+const METHOD_LABELS: Record<string, string> = {
+  ESPECES_GUICHET: "Espèces au Guichet (École)",
+  CARTE: "Carte CIB / Edahabia",
+  VIREMENT: "Virement Bancaire / CCP",
+  CHEQUE: "Chèque Bancaire",
+};
+
+interface AdminCaisseClientViewProps {
+  initialEnrollments: any[];
+  initialSummary: any;
+  adminId: string;
+  token?: string | null;
+}
+
+export default function AdminCaisseClientView({
+  initialEnrollments,
+  initialSummary,
+  adminId,
+  token,
+}: AdminCaisseClientViewProps) {
+  const [tab, setTab] = useState<"guichet" | "finances">("guichet");
+  const [enrollments, setEnrollments] = useState<any[]>(initialEnrollments);
+  const [summary, setSummary] = useState<any>(initialSummary);
+  const [overduePage, setOverduePage] = useState(1);
+
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [paymentMethod, setPaymentMethod] = useState<string>("ESPECES_GUICHET");
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [receiptId, setReceiptId] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  const refreshAll = useCallback(
+    async (nextPage = overduePage) => {
+      setLoading(true);
+      try {
+        const [enr, sum] = await Promise.all([
+          gatewayFetch<any[]>("/enrollments", { token }),
+          gatewayFetch<any>(`/finances/summary?overduePage=${nextPage}&overdueLimit=8`, { token }),
+        ]);
+        setEnrollments(Array.isArray(enr) ? enr : []);
+        setSummary(sum);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [overduePage, token]
+  );
+
+  useEffect(() => {
+    if (tab === "finances") {
+      gatewayFetch<any>(`/finances/summary?overduePage=${overduePage}&overdueLimit=8`, { token })
+        .then(setSummary)
+        .catch(() => {});
+    }
+  }, [tab, overduePage, token]);
+
+  const handleAccessStatusChange = async (enrollmentId: string, accessStatus: AccessStatus) => {
+    setBusyId(enrollmentId);
+    try {
+      await gatewayFetch(`/enrollments/${enrollmentId}/access-status`, {
+        method: "PATCH",
+        token,
+        body: JSON.stringify({
+          accessStatus,
+          adminId,
+          note: `Statut mis à jour par l'administration (${accessStatus})`,
+        }),
+      });
+      showToast("Statut d'accès F02.6 mis à jour !");
+      await refreshAll();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleTogglePayment = async (scheduleId: string, nextPaid: boolean) => {
+    setBusyId(scheduleId);
+    try {
+      await gatewayFetch(`/payments/${scheduleId}/status`, {
+        method: "PATCH",
+        token,
+        body: JSON.stringify({
+          status: nextPaid ? "PAYE" : "EN_ATTENTE",
+          method: nextPaid ? paymentMethod : undefined,
+          recordedById: adminId,
+        }),
+      });
+      showToast(
+        nextPaid
+          ? "Échéance marquée PAYÉE et quittance générée !"
+          : "Échéance remise EN ATTENTE de paiement."
+      );
+      await refreshAll();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const filteredEnrollments = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return enrollments.filter((e) => {
+      if (statusFilter !== "ALL" && e.accessStatus !== statusFilter) return false;
+      if (q) {
+        const hay = `${e.reference} ${e.student?.firstName || ""} ${e.student?.lastName || ""} ${e.student?.pseudo || ""} ${(e.items || []).map((i: any) => i.offer?.title).join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [enrollments, search, statusFilter]);
+
+  const totalCollected = summary?.totalCollectedDa ?? enrollments
+    .flatMap((e) => e.payments || [])
+    .filter((p: any) => p.status === "PAYE")
+    .reduce((acc: number, p: any) => acc + (p.amountDa || 0), 0);
+
+  const maxMonthlyExpected = Math.max(
+    1,
+    ...(summary?.monthlyRevenue?.map((m: any) => m.expectedDa || 0) || [1])
+  );
+
+  return (
+    <div className="space-y-6 animate-in fade-in duration-300">
+      {toast && (
+        <div className="fixed top-20 right-6 z-50 bg-navy text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2 text-xs font-bold border border-white/15">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <span>{toast}</span>
+        </div>
+      )}
+
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-turquoise/15 text-teal-dark text-xs font-bold uppercase tracking-wider mb-2">
+            <Sparkles className="w-3.5 h-3.5" />
+            Caisse &amp; Trésorerie (Dinars DA)
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-black text-navy tracking-tight">
+            Caisse, Paiements &amp; Matrice F02.6
+          </h1>
+          <p className="text-sm text-navy/60 mt-1">
+            Validez les dossiers, marquez les échéances comme payées/non payées, suivez les séances restantes et éditez les factures PDF.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => refreshAll()}
+          className="inline-flex items-center gap-2 rounded-2xl bg-white border border-navy/10 hover:bg-slate-50 px-4 py-3 text-xs font-bold text-navy cursor-pointer self-start md:self-auto"
+        >
+          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+          <span>Actualiser</span>
+        </button>
+      </div>
+
+      {/* Onglets */}
+      <div className="flex flex-wrap gap-2 bg-white p-1.5 rounded-2xl border border-navy/10 shadow-xs w-fit">
+        <button
+          type="button"
+          onClick={() => setTab("guichet")}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black cursor-pointer transition-all ${
+            tab === "guichet" ? "bg-navy text-white shadow-xs" : "text-navy/70 hover:bg-[#f4f7f9]"
+          }`}
+        >
+          <Shield className="w-4 h-4 text-turquoise" />
+          <span>Guichet &amp; Dossiers ({enrollments.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("finances")}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black cursor-pointer transition-all ${
+            tab === "finances" ? "bg-navy text-white shadow-xs" : "text-navy/70 hover:bg-[#f4f7f9]"
+          }`}
+        >
+          <BarChart3 className="w-4 h-4 text-orange" />
+          <span>Bilan Financier &amp; Impayés (DA)</span>
+        </button>
+      </div>
+
+      {/* KPIs globaux */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <StatCard
+          title="Chiffre Facturé"
+          value={formatDa(summary?.totalExpectedDa || 0)}
+          subtitle={`${enrollments.length} dossier(s)`}
+          icon={BarChart3}
+          color="navy"
+        />
+        <StatCard
+          title="Recettes Encaissées"
+          value={formatDa(totalCollected)}
+          subtitle={`Recouvrement : ${summary?.collectionRate || 0}%`}
+          icon={TrendingUp}
+          color="turquoise"
+        />
+        <StatCard
+          title="À Venir"
+          value={formatDa(summary?.totalPendingDa || 0)}
+          subtitle="Tranches non échues"
+          icon={Wallet}
+          color="purple"
+        />
+        <StatCard
+          title="En Retard"
+          value={formatDa(summary?.totalOverdueDa || 0)}
+          subtitle={`${summary?.overduePayments?.total || 0} tranche(s) échue(s)`}
+          icon={AlertTriangle}
+          color="orange"
+        />
+      </div>
+
+      {tab === "guichet" ? (
+        <div className="space-y-4">
+          {/* Barre de filtres */}
+          <div className="bg-white rounded-3xl p-4 border border-navy/10 shadow-sm flex flex-wrap items-center gap-3">
+            <div className="relative flex-1 min-w-[220px]">
+              <Search className="w-4 h-4 text-navy/40 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Rechercher référence, élève, pseudo ou offre..."
+                className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[#f4f7f9] border border-navy/10 text-xs font-semibold text-navy outline-none"
+              />
+            </div>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="rounded-xl bg-[#f4f7f9] border border-navy/10 px-3 py-2.5 text-xs font-bold text-navy cursor-pointer"
+            >
+              <option value="ALL">Tous statuts F02.6</option>
+              {STATUS_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
+            <div className="flex items-center gap-2 text-xs">
+              <span className="font-bold text-navy/60">Mode encaissement :</span>
+              <select
+                value={paymentMethod}
+                onChange={(e) => setPaymentMethod(e.target.value)}
+                className="rounded-xl bg-[#f4f7f9] border border-navy/10 px-3 py-2.5 text-xs font-bold text-navy cursor-pointer"
+              >
+                {Object.entries(METHOD_LABELS).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {filteredEnrollments.length === 0 ? (
+            <div className="bg-white rounded-3xl p-12 text-center border border-navy/10 text-navy/50 text-sm">
+              Aucun dossier d&apos;inscription trouvé.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredEnrollments.map((enr) => {
+                const stBadge = STATUS_OPTIONS.find((s) => s.value === enr.accessStatus);
+                return (
+                  <div
+                    key={enr.id}
+                    data-testid={`admin-enrollment-${enr.reference}`}
+                    className="bg-white rounded-3xl p-6 border border-navy/10 shadow-sm space-y-4"
+                  >
+                    <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-4 border-b border-navy/10">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-sm font-black text-orange">
+                            {enr.reference}
+                          </span>
+                          <span className="text-base font-black text-navy">
+                            {enr.student?.firstName} {enr.student?.lastName}
+                          </span>
+                          <span className="text-xs font-mono text-navy/50">
+                            @{enr.student?.pseudo} • {enr.student?.levelCode || "N/A"}
+                          </span>
+                          <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${stBadge?.badge || ""}`}>
+                            {stBadge?.label}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-navy/70">
+                          <span>
+                            Offre : <strong>{(enr.items || []).map((i: any) => i.offer?.title).join(" + ")}</strong>
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-teal-50 text-teal-800 px-2 py-0.5 font-bold">
+                            <CalendarCheck className="w-3.5 h-3.5" />
+                            {enr.sessionsRemaining ?? 0} / {enr.sessionsTotal ?? 0} séance(s) restante(s)
+                          </span>
+                          <span className="font-black text-navy">
+                            Total : {formatDa(enr.totalAmountDa)} (Payé :{" "}
+                            <span className="text-emerald-700">{formatDa(enr.paidDa || 0)}</span>)
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setReceiptId(enr.id)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#f4f7f9] hover:bg-slate-200 border border-navy/10 px-3.5 py-2 text-xs font-bold text-navy cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5 text-orange" />
+                          <span>Facture PDF</span>
+                        </button>
+                        <select
+                          aria-label="Statut d'accès F02.6"
+                          disabled={busyId === enr.id}
+                          value={enr.accessStatus}
+                          onChange={(e) =>
+                            handleAccessStatusChange(enr.id, e.target.value as AccessStatus)
+                          }
+                          className="rounded-xl border border-navy/15 bg-white px-3 py-2 text-xs font-black text-navy cursor-pointer"
+                        >
+                          {STATUS_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Tranches avec bascule Payé / Non payé */}
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      {(enr.payments || []).map((p: any) => {
+                        const isPaid = p.status === "PAYE";
+                        return (
+                          <div
+                            key={p.id}
+                            className={`rounded-2xl border p-3.5 text-xs flex flex-col justify-between gap-2.5 ${
+                              isPaid
+                                ? "bg-emerald-50/50 border-emerald-200"
+                                : p.status === "EN_RETARD"
+                                ? "bg-rose-50/50 border-rose-200"
+                                : "bg-[#f4f7f9] border-navy/10"
+                            }`}
+                          >
+                            <div>
+                              <div className="font-black text-navy flex items-center justify-between">
+                                <span>Tranche {p.installmentNum}</span>
+                                <span className="text-orange">{formatDa(p.amountDa)}</span>
+                              </div>
+                              <div className="text-[11px] text-navy/60 mt-0.5">
+                                Échéance : {new Date(p.dueDate).toLocaleDateString("fr-DZ")}
+                              </div>
+                              {p.receiptNumber && (
+                                <div className="font-mono text-[10px] text-emerald-800 mt-0.5">
+                                  Quittance {p.receiptNumber}
+                                </div>
+                              )}
+                            </div>
+
+                            {isPaid ? (
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1 text-emerald-700 font-black">
+                                  <Check className="w-3.5 h-3.5" /> PAYÉ
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={busyId === p.id}
+                                  onClick={() => handleTogglePayment(p.id, false)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-white border border-navy/15 px-2 py-1 text-[10px] font-bold text-navy/70 hover:text-rose-700 cursor-pointer"
+                                  title="Annuler le paiement et remettre en attente"
+                                >
+                                  <RotateCcw className="w-3 h-3" /> Non payé
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busyId === p.id}
+                                onClick={() => handleTogglePayment(p.id, true)}
+                                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white py-1.5 px-3 text-[11px] font-black cursor-pointer disabled:opacity-50"
+                              >
+                                {busyId === p.id ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <CreditCard className="w-3 h-3" />
+                                )}
+                                <span>Marquer PAYÉ</span>
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {/* Graphique mensuel + Répartition par mode */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-7 bg-white rounded-3xl p-6 border border-navy/10 shadow-sm space-y-4">
+              <h2 className="text-base font-black text-navy flex items-center gap-2">
+                <BarChart3 className="w-5 h-5 text-orange" />
+                Évolution Mensuelle des Recettes (DA)
+              </h2>
+              {!summary?.monthlyRevenue?.length ? (
+                <p className="text-xs text-navy/50">Aucune recette enregistrée.</p>
+              ) : (
+                <div className="space-y-3">
+                  {summary.monthlyRevenue.map((m: any) => {
+                    const pctExp = Math.round((m.expectedDa / maxMonthlyExpected) * 100);
+                    const pctCol = Math.round((m.collectedDa / maxMonthlyExpected) * 100);
+                    return (
+                      <div key={m.monthKey} className="space-y-1 text-xs">
+                        <div className="flex items-center justify-between font-bold text-navy">
+                          <span className="capitalize">{m.label}</span>
+                          <span>
+                            <strong className="text-emerald-700">{formatDa(m.collectedDa)}</strong>{" "}
+                            <span className="text-navy/40">/ {formatDa(m.expectedDa)}</span>
+                          </span>
+                        </div>
+                        <div className="h-3 w-full rounded-full bg-[#f4f7f9] overflow-hidden relative">
+                          <div
+                            style={{ width: `${pctExp}%` }}
+                            className="h-full bg-blue-200 rounded-full absolute left-0 top-0"
+                          />
+                          <div
+                            style={{ width: `${pctCol}%` }}
+                            className="h-full bg-turquoise rounded-full relative"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="lg:col-span-5 bg-white rounded-3xl p-6 border border-navy/10 shadow-sm space-y-4">
+              <h2 className="text-base font-black text-navy flex items-center gap-2">
+                <CreditCard className="w-5 h-5 text-turquoise" />
+                Ventilation par Mode de Règlement
+              </h2>
+              <div className="space-y-2.5 text-xs">
+                {Object.entries(summary?.byMethod || {}).map(([method, amount]) => (
+                  <div
+                    key={method}
+                    className="rounded-2xl border border-navy/10 bg-[#f4f7f9] px-4 py-3 flex items-center justify-between"
+                  >
+                    <span className="font-bold text-navy">{METHOD_LABELS[method] || method}</span>
+                    <span className="font-black text-orange">{formatDa(Number(amount))}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Paiements en retard paginés */}
+          <div className="bg-white rounded-3xl p-6 border border-navy/10 shadow-sm space-y-4">
+            <h2 className="text-base font-black text-navy flex items-center gap-2">
+              <AlertTriangle className="w-5 h-5 text-rose-600" />
+              Échéances &amp; Paiements en Retard ({summary?.overduePayments?.total || 0})
+            </h2>
+
+            {!summary?.overduePayments?.items?.length ? (
+              <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-5 text-xs font-bold text-emerald-800">
+                ✓ Aucun impayé échu actuellement.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {summary.overduePayments.items.map((item: any) => (
+                  <div
+                    key={item.id}
+                    className="rounded-2xl border border-rose-200 bg-rose-50/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                  >
+                    <div>
+                      <div className="font-black text-navy">
+                        {item.enrollment?.student?.firstName} {item.enrollment?.student?.lastName}{" "}
+                        • <span className="font-mono text-orange">{item.enrollment?.reference}</span>
+                      </div>
+                      <div className="text-navy/60 mt-0.5">
+                        Tranche N°{item.installmentNum} — Échéance dépassée :{" "}
+                        <strong className="text-rose-700">
+                          {new Date(item.dueDate).toLocaleDateString("fr-DZ")}
+                        </strong>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-sm font-black text-rose-700">
+                        {formatDa(item.amountDa)}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busyId === item.id}
+                        onClick={() => handleTogglePayment(item.id, true)}
+                        className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 font-black cursor-pointer"
+                      >
+                        Encaisser
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReceiptId(item.enrollmentId)}
+                        className="rounded-xl bg-white border border-navy/15 px-3 py-1.5 font-bold text-navy cursor-pointer"
+                      >
+                        Facture PDF
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {(summary?.overduePayments?.totalPages || 1) > 1 && (
+              <div className="flex items-center justify-between pt-2 text-xs font-bold">
+                <span>
+                  Page {summary.overduePayments.page} / {summary.overduePayments.totalPages}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={overduePage <= 1}
+                    onClick={() => setOverduePage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center gap-1 rounded-xl border border-navy/15 px-3 py-1.5 disabled:opacity-40 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" /> Précédent
+                  </button>
+                  <button
+                    type="button"
+                    disabled={overduePage >= summary.overduePayments.totalPages}
+                    onClick={() => setOverduePage((p) => p + 1)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-navy/15 px-3 py-1.5 disabled:opacity-40 cursor-pointer"
+                  >
+                    Suivant <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      <ReceiptPrintModal enrollmentId={receiptId} token={token} onClose={() => setReceiptId(null)} />
+    </div>
+  );
+}

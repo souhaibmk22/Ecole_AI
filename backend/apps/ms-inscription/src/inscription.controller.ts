@@ -32,6 +32,11 @@ export class InscriptionController {
     return this.inscriptionService.recordPayment(payload);
   }
 
+  @MessagePattern(INSCRIPTION_PATTERNS.UPDATE_PAYMENT_STATUS)
+  updatePaymentStatus(@Payload() payload: any) {
+    return this.inscriptionService.updatePaymentStatus(payload);
+  }
+
   @MessagePattern(INSCRIPTION_PATTERNS.UPDATE_ACCESS_STATUS)
   updateAccessStatus(@Payload() payload: any) {
     return this.inscriptionService.updateAccessStatus(payload);
@@ -40,6 +45,16 @@ export class InscriptionController {
   @MessagePattern(INSCRIPTION_PATTERNS.CHECK_STUDENT_ACCESS)
   checkStudentAccess(@Payload() payload: { studentId: string }) {
     return this.inscriptionService.checkStudentAccess(payload.studentId);
+  }
+
+  @MessagePattern(INSCRIPTION_PATTERNS.GET_FINANCES_SUMMARY)
+  getFinancesSummary(@Payload() payload: { overduePage?: number; overdueLimit?: number }) {
+    return this.inscriptionService.getFinancesSummary(payload || {});
+  }
+
+  @MessagePattern(INSCRIPTION_PATTERNS.GET_RECEIPT_DETAILS)
+  getReceiptDetails(@Payload() payload: { enrollmentId: string }) {
+    return this.inscriptionService.getReceiptDetails(payload.enrollmentId);
   }
 }
 

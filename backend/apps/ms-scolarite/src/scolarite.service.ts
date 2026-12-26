@@ -1,6 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { RpcException } from '@nestjs/microservices';
-import { PrismaService, isAccessGranted } from '@app/common';
+import {
+  PrismaService,
+  RedisCacheService,
+  buildPaginatedResult,
+  isAccessGranted,
+  normalizePagination,
+} from '@app/common';
 import {
   AccessStatus,
   AttendanceStatus,
@@ -15,7 +21,10 @@ import { randomUUID } from 'crypto';
 
 @Injectable()
 export class ScolariteService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly cache?: RedisCacheService,
+  ) {}
 
   async getStats() {
     const [
@@ -669,14 +678,23 @@ export class ScolariteService {
 
   async markAttendance(dto: {
     sessionId: string;
-    records: { studentId: string; status: AttendanceStatus }[];
+    records: { studentId: string; status: AttendanceStatus; note?: string }[];
     actorId?: string;
   }) {
     for (const rec of dto.records || []) {
       await this.prisma.attendance.upsert({
         where: { sessionId_studentId: { sessionId: dto.sessionId, studentId: rec.studentId } },
-        update: { status: rec.status, markedAt: new Date() },
-        create: { sessionId: dto.sessionId, studentId: rec.studentId, status: rec.status },
+        update: {
+          status: rec.status,
+          ...(rec.note !== undefined ? { note: rec.note?.trim() || null } : {}),
+          markedAt: new Date(),
+        },
+        create: {
+          sessionId: dto.sessionId,
+          studentId: rec.studentId,
+          status: rec.status,
+          ...(rec.note ? { note: rec.note.trim() } : {}),
+        },
       });
     }
 
@@ -689,6 +707,65 @@ export class ScolariteService {
       },
     });
 
+    // Notifications automatiques aux élèves et parents en cas d'ABSENCE ou de RETARD
+    const alertRecords = (dto.records || []).filter(
+      (r) => r.status === AttendanceStatus.ABSENT || r.status === AttendanceStatus.RETARD,
+    );
+    if (alertRecords.length > 0 && this.prisma.parentStudent?.findMany) {
+      const alertStudentIds = alertRecords.map((r) => r.studentId);
+      const [sessionInfo, studentsInfo, parentLinks] = await Promise.all([
+        this.prisma.liveSession.findUnique({
+          where: { id: dto.sessionId },
+          include: { subject: true },
+        }),
+        this.prisma.profile.findMany({
+          where: { id: { in: alertStudentIds } },
+          select: { id: true, firstName: true, lastName: true },
+        }),
+        this.prisma.parentStudent.findMany({
+          where: { studentId: { in: alertStudentIds } },
+          select: { parentId: true, studentId: true },
+        }),
+      ]);
+
+      const studentMap = new Map(
+        (studentsInfo || []).map((s) => [s.id, `${s.firstName} ${s.lastName}`]),
+      );
+      const sessTitle = sessionInfo?.title || 'Séance de cours';
+      const subName = sessionInfo?.subject?.name || '';
+      const dateStr = sessionInfo?.startTime
+        ? new Date(sessionInfo.startTime).toLocaleDateString('fr-FR')
+        : new Date().toLocaleDateString('fr-FR');
+
+      const notifs: any[] = [];
+      for (const rec of alertRecords) {
+        const label = rec.status === AttendanceStatus.ABSENT ? 'ABSENT(E)' : 'EN RETARD';
+        const sName = studentMap.get(rec.studentId) || 'Élève';
+        notifs.push({
+          userId: rec.studentId,
+          type: 'absence',
+          title: `Signalement Assiduité : ${label}`,
+          message: `Vous avez été pointé(e) ${label} lors de « ${sessTitle} »${subName ? ` (${subName})` : ''} du ${dateStr}.`,
+          linkUrl: '/etudiant/presences',
+        });
+        for (const pl of parentLinks.filter((p) => p.studentId === rec.studentId)) {
+          notifs.push({
+            userId: pl.parentId,
+            type: 'absence',
+            title: `Alerte Assiduité (${sName}) : ${label}`,
+            message: `${sName} a été pointé(e) ${label} en « ${sessTitle} »${subName ? ` (${subName})` : ''} le ${dateStr}.`,
+            linkUrl: '/parent/presences',
+          });
+        }
+      }
+
+      if (notifs.length > 0) {
+        await this.prisma.notification.createMany({ data: notifs });
+      }
+    }
+
+    await this.cache?.invalidatePrefix('scolarite:attendance:');
+    await this.cache?.invalidatePrefix('scolarite:notifications:');
     return this.getSessionAttendance(dto.sessionId);
   }
 
@@ -751,6 +828,8 @@ export class ScolariteService {
       }
     }
 
+    await this.cache?.invalidatePrefix('scolarite:attendance:');
+    await this.cache?.invalidatePrefix('scolarite:notifications:');
     return updated;
   }
 
@@ -940,11 +1019,367 @@ export class ScolariteService {
     });
   }
 
+  /**
+   * Historique haute volumétrie paginé côté serveur + statistiques SQL agrégées (groupBy) + cache Redis
+   */
+  async getAttendancePaginated(filters: {
+    target?: 'STUDENTS' | 'TEACHERS';
+    studentId?: string;
+    parentId?: string;
+    teacherId?: string;
+    classGroupId?: string;
+    subjectId?: string;
+    status?: AttendanceStatus | string;
+    from?: string;
+    to?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) {
+    const target = filters.target === 'TEACHERS' ? 'TEACHERS' : 'STUDENTS';
+    const { page, limit, skip } = normalizePagination(filters.page, filters.limit || 12, 100);
+
+    if (target === 'STUDENTS' && filters.studentId) {
+      const enrollments = await this.prisma.enrollment.findMany({
+        where: { studentId: filters.studentId },
+        select: { accessStatus: true },
+      });
+      const accessGranted = enrollments.some((e) => isAccessGranted(e.accessStatus));
+      if (!accessGranted) {
+        return {
+          ...buildPaginatedResult([], 0, page, limit),
+          accessGranted: false,
+          stats: { total: 0, present: 0, absent: 0, retard: 0, excuse: 0, presenceRate: 100 },
+        };
+      }
+    }
+
+    const cacheKey = `scolarite:attendance:paginated:${JSON.stringify({ ...filters, target, page, limit })}`;
+    const loadFn = async () => {
+      if (target === 'TEACHERS') {
+        const where: any = {};
+        if (filters.teacherId) where.teacherId = filters.teacherId;
+        if (filters.classGroupId) where.classGroupId = filters.classGroupId;
+        if (filters.subjectId) where.subjectId = filters.subjectId;
+        if (filters.status && filters.status !== 'ALL') {
+          where.teacherPresence = filters.status as AttendanceStatus;
+        }
+        if (filters.from || filters.to) {
+          where.startTime = {};
+          if (filters.from) where.startTime.gte = new Date(filters.from);
+          if (filters.to) {
+            const endDate = new Date(filters.to);
+            endDate.setHours(23, 59, 59, 999);
+            where.startTime.lte = endDate;
+          }
+        }
+        if (filters.search?.trim()) {
+          const q = filters.search.trim();
+          where.OR = [
+            { title: { contains: q, mode: 'insensitive' } },
+            { teacher: { firstName: { contains: q, mode: 'insensitive' } } },
+            { teacher: { lastName: { contains: q, mode: 'insensitive' } } },
+            { teacher: { pseudo: { contains: q, mode: 'insensitive' } } },
+            { subject: { name: { contains: q, mode: 'insensitive' } } },
+          ];
+        }
+
+        const statsWhere = { ...where };
+        delete statsWhere.teacherPresence;
+
+        const [total, sessions, grouped] = await Promise.all([
+          this.prisma.liveSession.count({ where }),
+          this.prisma.liveSession.findMany({
+            where,
+            skip,
+            take: limit,
+            include: {
+              subject: true,
+              classGroup: true,
+              room: true,
+              teacher: { select: { id: true, firstName: true, lastName: true, pseudo: true } },
+              _count: { select: { attendances: true } },
+            },
+            orderBy: { startTime: 'desc' },
+          }),
+          this.prisma.liveSession.groupBy({
+            by: ['teacherPresence'],
+            where: statsWhere,
+            _count: { _all: true },
+          }),
+        ]);
+
+        const counts: Record<string, number> = { PRESENT: 0, ABSENT: 0, RETARD: 0, EXCUSE: 0 };
+        for (const g of grouped) {
+          counts[g.teacherPresence] = g._count._all;
+        }
+        const statTotal = counts.PRESENT + counts.ABSENT + counts.RETARD + counts.EXCUSE;
+        const presenceRate =
+          statTotal > 0 ? Math.round(((counts.PRESENT + counts.RETARD) / statTotal) * 100) : 100;
+
+        const items = sessions.map((s) => ({
+          id: s.id,
+          recordType: 'TEACHER',
+          sessionTitle: s.title,
+          subjectName: s.subject?.name,
+          className: s.classGroup?.name,
+          teacherName: s.teacher ? `${s.teacher.firstName} ${s.teacher.lastName}` : undefined,
+          teacherPseudo: s.teacher?.pseudo,
+          roomName: s.room?.name || s.roomName,
+          dateIso: s.startTime,
+          status: s.teacherPresence,
+          note: s.teacherPresenceNote,
+          studentsCount: s._count?.attendances || 0,
+        }));
+
+        return {
+          ...buildPaginatedResult(items, total, page, limit),
+          accessGranted: true,
+          stats: {
+            total: statTotal,
+            present: counts.PRESENT,
+            absent: counts.ABSENT,
+            retard: counts.RETARD,
+            excuse: counts.EXCUSE,
+            presenceRate,
+          },
+        };
+      }
+
+      const where: any = {};
+      if (filters.studentId) {
+        where.studentId = filters.studentId;
+      } else if (filters.parentId) {
+        const links = await this.prisma.parentStudent.findMany({
+          where: { parentId: filters.parentId },
+          select: { studentId: true },
+        });
+        where.studentId = { in: links.map((l) => l.studentId) };
+      }
+
+      if (filters.status && filters.status !== 'ALL') {
+        where.status = filters.status as AttendanceStatus;
+      }
+
+      const sessionWhere: any = {};
+      if (filters.teacherId) sessionWhere.teacherId = filters.teacherId;
+      if (filters.classGroupId) sessionWhere.classGroupId = filters.classGroupId;
+      if (filters.subjectId) sessionWhere.subjectId = filters.subjectId;
+      if (filters.from || filters.to) {
+        sessionWhere.startTime = {};
+        if (filters.from) sessionWhere.startTime.gte = new Date(filters.from);
+        if (filters.to) {
+          const endDate = new Date(filters.to);
+          endDate.setHours(23, 59, 59, 999);
+          sessionWhere.startTime.lte = endDate;
+        }
+      }
+      if (Object.keys(sessionWhere).length > 0) {
+        where.session = sessionWhere;
+      }
+
+      if (filters.search?.trim()) {
+        const q = filters.search.trim();
+        where.OR = [
+          { student: { firstName: { contains: q, mode: 'insensitive' } } },
+          { student: { lastName: { contains: q, mode: 'insensitive' } } },
+          { student: { pseudo: { contains: q, mode: 'insensitive' } } },
+          { session: { title: { contains: q, mode: 'insensitive' } } },
+          { session: { subject: { name: { contains: q, mode: 'insensitive' } } } },
+        ];
+      }
+
+      const statsWhere = { ...where };
+      delete statsWhere.status;
+
+      const [total, rows, grouped] = await Promise.all([
+        this.prisma.attendance.count({ where }),
+        this.prisma.attendance.findMany({
+          where,
+          skip,
+          take: limit,
+          include: {
+            student: {
+              select: { id: true, firstName: true, lastName: true, pseudo: true, levelCode: true },
+            },
+            session: {
+              include: {
+                subject: true,
+                classGroup: true,
+                room: true,
+                teacher: { select: { id: true, firstName: true, lastName: true, pseudo: true } },
+              },
+            },
+          },
+          orderBy: [{ session: { startTime: 'desc' } }, { markedAt: 'desc' }],
+        }),
+        this.prisma.attendance.groupBy({
+          by: ['status'],
+          where: statsWhere,
+          _count: { _all: true },
+        }),
+      ]);
+
+      const counts: Record<string, number> = { PRESENT: 0, ABSENT: 0, RETARD: 0, EXCUSE: 0 };
+      for (const g of grouped) {
+        counts[g.status] = g._count._all;
+      }
+      const statTotal = counts.PRESENT + counts.ABSENT + counts.RETARD + counts.EXCUSE;
+      const presenceRate =
+        statTotal > 0 ? Math.round(((counts.PRESENT + counts.RETARD) / statTotal) * 100) : 100;
+
+      const items = rows.map((att) => ({
+        id: att.id,
+        recordType: 'STUDENT',
+        sessionTitle: att.session?.title || 'Séance',
+        subjectName: att.session?.subject?.name,
+        className: att.session?.classGroup?.name,
+        teacherName: att.session?.teacher
+          ? `${att.session.teacher.firstName} ${att.session.teacher.lastName}`
+          : undefined,
+        studentName: att.student ? `${att.student.firstName} ${att.student.lastName}` : undefined,
+        studentPseudo: att.student?.pseudo,
+        studentLevel: att.student?.levelCode,
+        roomName: att.session?.room?.name || att.session?.roomName,
+        dateIso: att.session?.startTime || att.markedAt,
+        status: att.status,
+        note: att.note,
+      }));
+
+      return {
+        ...buildPaginatedResult(items, total, page, limit),
+        accessGranted: true,
+        stats: {
+          total: statTotal,
+          present: counts.PRESENT,
+          absent: counts.ABSENT,
+          retard: counts.RETARD,
+          excuse: counts.EXCUSE,
+          presenceRate,
+        },
+      };
+    };
+
+    return this.cache ? this.cache.getOrSet(cacheKey, 30, loadFn) : loadFn();
+  }
+
   async listNotifications(userId: string) {
-    return this.prisma.notification.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
-      take: 20,
+    const cacheKey = `scolarite:notifications:${userId}`;
+    const loadFn = async () =>
+      this.prisma.notification.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'desc' },
+        take: 30,
+      });
+    return this.cache ? this.cache.getOrSet(cacheKey, 15, loadFn) : loadFn();
+  }
+
+  async markNotificationRead(id: string, userId?: string) {
+    const notif = await this.prisma.notification.update({
+      where: { id },
+      data: { isRead: true },
     });
+    await this.cache?.invalidatePrefix(`scolarite:notifications:${userId || notif.userId}`);
+    return notif;
+  }
+
+  async markAllNotificationsRead(userId: string) {
+    await this.prisma.notification.updateMany({
+      where: { userId, isRead: false },
+      data: { isRead: true },
+    });
+    await this.cache?.invalidatePrefix(`scolarite:notifications:${userId}`);
+    return { updated: true };
+  }
+
+  // ==================== DISPONIBILITÉS ENSEIGNANTS (DIMANCHE -> SAMEDI) ====================
+
+  async listAvailabilities(teacherId?: string) {
+    const cacheKey = `scolarite:availabilities:${teacherId || 'all'}`;
+    const loadFn = () =>
+      this.prisma.teacherAvailability.findMany({
+        where: teacherId ? { teacherId } : undefined,
+        include: {
+          teacher: { select: { id: true, firstName: true, lastName: true, pseudo: true } },
+        },
+        orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+      });
+    return this.cache ? this.cache.getOrSet(cacheKey, 60, loadFn) : loadFn();
+  }
+
+  async createAvailability(dto: {
+    teacherId: string;
+    dayOfWeek: number;
+    startTime: string;
+    endTime: string;
+    mode?: SessionMode;
+    note?: string;
+  }) {
+    const day = Number(dto.dayOfWeek);
+    if (!dto.teacherId || Number.isNaN(day) || day < 0 || day > 6) {
+      throw new RpcException({ statusCode: 400, message: 'Jour de semaine invalide (0=Dimanche .. 6=Samedi).' });
+    }
+    if (!dto.startTime || !dto.endTime || dto.endTime <= dto.startTime) {
+      throw new RpcException({
+        statusCode: 400,
+        message: "L'heure de fin doit être postérieure à l'heure de début.",
+      });
+    }
+
+    const existingSlots = await this.prisma.teacherAvailability.findMany({
+      where: { teacherId: dto.teacherId, dayOfWeek: day },
+    });
+    const overlap = existingSlots.some(
+      (s) => dto.startTime < s.endTime && dto.endTime > s.startTime,
+    );
+    if (overlap) {
+      throw new RpcException({
+        statusCode: 409,
+        message: 'Ce créneau chevauche une disponibilité déjà enregistrée sur ce jour.',
+      });
+    }
+
+    const created = await this.prisma.teacherAvailability.create({
+      data: {
+        teacherId: dto.teacherId,
+        dayOfWeek: day,
+        startTime: dto.startTime,
+        endTime: dto.endTime,
+        mode: dto.mode || SessionMode.PRESENTIEL,
+        note: dto.note?.trim() || null,
+      },
+      include: {
+        teacher: { select: { id: true, firstName: true, lastName: true, pseudo: true } },
+      },
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: dto.teacherId,
+        action: 'TEACHER_AVAILABILITY_ADDED',
+        targetResource: created.id,
+        details: { dayOfWeek: day, startTime: dto.startTime, endTime: dto.endTime },
+      },
+    });
+
+    await this.cache?.invalidatePrefix('scolarite:availabilities:');
+    return created;
+  }
+
+  async deleteAvailability(id: string, actorId?: string) {
+    const existing = await this.prisma.teacherAvailability.findUnique({ where: { id } });
+    if (!existing) {
+      throw new RpcException({ statusCode: 404, message: 'Créneau introuvable.' });
+    }
+    await this.prisma.teacherAvailability.delete({ where: { id } });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: actorId || existing.teacherId,
+        action: 'TEACHER_AVAILABILITY_REMOVED',
+        targetResource: id,
+      },
+    });
+    await this.cache?.invalidatePrefix('scolarite:availabilities:');
+    return { deleted: true, id };
   }
 }

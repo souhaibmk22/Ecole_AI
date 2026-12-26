@@ -13,9 +13,9 @@ import CartDrawerModal from "@/components/cart/CartDrawerModal";
 import FicheUniteModal from "@/components/cart/FicheUniteModal";
 
 export const metadata = {
-  title: "Ecole_AI | Soutien Scolaire d'Excellence & Plateforme Intelligente",
+  title: "École SoutienPlus | Soutien Scolaire d'Excellence & Réussite",
   description:
-    "Accompagnement sur-mesure en Algérie (5AP, 4AM BEM, 3AS BAC, Formation Continue) avec tarification claire en Dinars Algériens (DA).",
+    "Accompagnement sur-mesure pour la réussite de chaque élève. Soutien régulier, stages vacances, préparation examens et cours particuliers du primaire au supérieur.",
 };
 
 export default function Home() {
@@ -33,6 +33,7 @@ export default function Home() {
         <Contact />
         <Footer />
 
+        {/* Modals & Slide-over Drawers */}
         <CartDrawerModal />
         <FicheUniteModal />
       </main>

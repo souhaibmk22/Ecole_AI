@@ -152,12 +152,12 @@ async function runSprint2E2E() {
     assert(found, 'La séance créée doit exister en base');
     createdSessionId = found.id;
 
-    await driver.findElement(By.css(`[data-testid="edit-session-${createdSessionId}"]`)).click();
+    await safeClick(`[data-testid="edit-session-${createdSessionId}"]`);
     await driver.wait(until.elementLocated(By.css('[data-testid="session-title-input"]')), 5000);
     const editTitleEl = await driver.findElement(By.css('[data-testid="session-title-input"]'));
     await editTitleEl.clear();
     await editTitleEl.sendKeys(updatedSessionTitle);
-    await driver.findElement(By.css('[data-testid="submit-session-btn"]')).click();
+    await safeClick('[data-testid="submit-session-btn"]');
     await driver.sleep(900);
 
     planningBody = await driver.findElement(By.tagName('body')).getText();
