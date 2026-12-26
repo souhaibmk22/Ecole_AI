@@ -225,26 +225,73 @@ export async function getReplayUploadUrlAction(sessionId: string, fileExt: strin
   };
 }
 
-export async function attachReplayUrlAction(_formData: {
+export async function attachReplayUrlAction(formData: {
   sessionId: string;
   replayUrl: string;
   isReplayPublic?: boolean;
 }) {
-  revalidatePath("/prof/planning");
-  revalidatePath("/etudiant/planning");
-  revalidatePath("/admin/planning");
-  return { success: true, error: undefined as string | undefined };
+  const token = await getAuthToken();
+  const profile = await getCurrentUserProfile();
+  try {
+    await gatewayFetch(`/scolarite/sessions/${encodeURIComponent(formData.sessionId)}`, {
+      method: "PATCH",
+      token,
+      body: JSON.stringify({
+        replayUrl: formData.replayUrl,
+        isReplayPublic: formData.isReplayPublic ?? true,
+        actorId: profile?.id,
+      }),
+    });
+    revalidatePath("/prof/planning");
+    revalidatePath("/etudiant/planning");
+    revalidatePath("/admin/planning");
+    return { success: true, error: undefined as string | undefined };
+  } catch (err: any) {
+    return { success: false, error: (err?.message || "Erreur attachement replay.") as string | undefined };
+  }
 }
 
 export async function uploadReplayFileAction(formData: FormData) {
   const file = formData.get("file") as File | null;
   const sessionId = (formData.get("sessionId") as string) || "session";
-  const ext = file?.name?.split(".").pop() || "webm";
-  const replayUrl = `/mock-storage/replays/replay_${sessionId}_${Date.now()}.${ext}`;
-  revalidatePath("/prof/planning");
-  revalidatePath("/etudiant/planning");
-  revalidatePath("/admin/planning");
-  return { success: true, replayUrl, error: undefined as string | undefined };
+  if (!file) {
+    return { success: false, replayUrl: "", error: "Aucun fichier vidéo fourni." as string | undefined };
+  }
+  const token = await getAuthToken();
+  try {
+    const uploadFd = new FormData();
+    uploadFd.append("file", file);
+    uploadFd.append("bucket", "ecole-courses");
+    const baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api";
+    const res = await fetch(`${baseUrl}/storage/upload`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      body: uploadFd,
+    });
+    if (!res.ok) {
+      throw new Error("Échec de l'envoi vers MinIO S3.");
+    }
+    const uploaded = await res.json();
+    const key = uploaded?.key || uploaded?.objectKey || uploaded?.url || "";
+    const replayUrl = resolveStorageUrl(key) || key;
+
+    await gatewayFetch(`/scolarite/sessions/${encodeURIComponent(sessionId)}`, {
+      method: "PATCH",
+      token,
+      body: JSON.stringify({ replayUrl: key, isReplayPublic: true }),
+    });
+
+    revalidatePath("/prof/planning");
+    revalidatePath("/etudiant/planning");
+    revalidatePath("/admin/planning");
+    return { success: true, replayUrl, error: undefined as string | undefined };
+  } catch (err: any) {
+    return {
+      success: false,
+      replayUrl: "",
+      error: (err?.message || "Erreur upload MinIO replay.") as string | undefined,
+    };
+  }
 }
 
 export async function fetchStudentLiveSessionsAction() {

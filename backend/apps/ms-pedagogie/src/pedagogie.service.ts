@@ -1117,6 +1117,10 @@ export class PedagogieService {
 
   async listConversations(userId: string) {
     if (!userId) return [];
+    const viewer = await this.prisma.profile.findUnique({
+      where: { id: userId },
+      select: { role: true },
+    });
     const participations = await this.prisma.chatParticipant.findMany({
       where: { userId },
       include: {
@@ -1142,8 +1146,18 @@ export class PedagogieService {
       orderBy: { conversation: { updatedAt: 'desc' } },
     });
 
+    // Les parents ne doivent jamais voir les salons de classe / matières des élèves
+    const filteredParticipations =
+      viewer?.role === 'PARENT'
+        ? participations.filter(
+            (p) =>
+              p.conversation.type !== 'class' &&
+              p.conversation.type !== 'subject_channel',
+          )
+        : participations;
+
     const results = await Promise.all(
-      participations.map(async (p) => {
+      filteredParticipations.map(async (p) => {
         const unreadCount = await this.prisma.chatMessage.count({
           where: {
             conversationId: p.conversationId,
@@ -1210,6 +1224,18 @@ export class PedagogieService {
         statusCode: 403,
         message:
           "Protection des mineurs : les messages privés directs entre enseignant et élève sont interdits. Utilisez un échange pédagogique encadré (visible par l'Administration) ou le canal de classe.",
+      });
+    }
+
+    // Règle RBAC : un Parent ne peut écrire qu'à l'Administration, Direction, Vie Scolaire ou Professeur
+    if (
+      sourceUser.role === 'PARENT' &&
+      (targetUser.role === 'ETUDIANT' || targetUser.role === 'PARENT')
+    ) {
+      throw new RpcException({
+        statusCode: 403,
+        message:
+          "Un parent ne peut pas démarrer un message privé avec un élève ou un autre parent.",
       });
     }
 
@@ -1451,6 +1477,26 @@ export class PedagogieService {
   }
 
   async createClassConversation(dto: { classGroupId: string; title?: string; actorId: string }) {
+    const actor = dto.actorId
+      ? await this.prisma.profile.findUnique({
+          where: { id: dto.actorId },
+          select: { role: true },
+        })
+      : null;
+    if (
+      !actor ||
+      (actor.role !== 'SUPER_ADMIN' &&
+        actor.role !== 'DIRECTION' &&
+        actor.role !== 'ADMIN' &&
+        actor.role !== 'PROF')
+    ) {
+      throw new RpcException({
+        statusCode: 403,
+        message:
+          'Seuls la Direction, l’Administration et les Professeurs peuvent créer un salon de classe.',
+      });
+    }
+
     const cls = await this.prisma.classGroup.findUnique({
       where: { id: dto.classGroupId },
       include: {
@@ -1568,6 +1614,28 @@ export class PedagogieService {
       });
     }
 
+    // Règle RBAC : un Parent ne peut pas écrire dans un salon de classe des élèves
+    if (
+      senderProfile?.role === 'PARENT' &&
+      (conv.type === 'class' || conv.type === 'subject_channel')
+    ) {
+      throw new RpcException({
+        statusCode: 403,
+        message: "Les parents n'ont pas accès aux salons de classe des élèves.",
+      });
+    }
+
+    // Règle RBAC : les annonces officielles (élèves et parents) sont en lecture seule
+    if (
+      (conv.type === 'announcement' || conv.type === 'parent_announcements') &&
+      (senderProfile?.role === 'PARENT' || senderProfile?.role === 'ETUDIANT')
+    ) {
+      throw new RpcException({
+        statusCode: 403,
+        message: 'Ce canal d’annonces officielles est en lecture seule.',
+      });
+    }
+
     let participant = await this.prisma.chatParticipant.findUnique({
       where: {
         conversationId_userId: { conversationId: dto.conversationId, userId: dto.senderId },
@@ -1645,5 +1713,139 @@ export class PedagogieService {
       return { unreadCount: counts.reduce((a, b) => a + b, 0) };
     };
     return this.cache ? this.cache.getOrSet(cacheKey, 20, loadFn) : loadFn();
+  }
+
+  // ==================== SALONS AUTOMATIQUES (PARENTS, ÉLÈVES/ADULTES, PROFS, ADMIN) ====================
+
+  private async upsertAutoChannel(params: {
+    type: string;
+    title: string;
+    classGroupId?: string | null;
+    memberIds: string[];
+  }) {
+    const existing = await this.prisma.chatConversation.findFirst({
+      where: params.classGroupId
+        ? { type: params.type, classGroupId: params.classGroupId }
+        : { type: params.type, title: params.title },
+    });
+
+    const conv =
+      existing ||
+      (await this.prisma.chatConversation.create({
+        data: {
+          type: params.type,
+          title: params.title,
+          classGroupId: params.classGroupId || null,
+        },
+      }));
+
+    const uniqueMembers = Array.from(new Set(params.memberIds.filter(Boolean)));
+    if (uniqueMembers.length > 0) {
+      await this.prisma.chatParticipant.createMany({
+        data: uniqueMembers.map((userId) => ({
+          conversationId: conv.id,
+          userId,
+        })),
+        skipDuplicates: true,
+      });
+    }
+
+    return conv;
+  }
+
+  async syncAutoChannels(dto: { classGroupId?: string; actorId?: string }) {
+    const [staff, teachers, classes, parentLinks] = await Promise.all([
+      this.prisma.profile.findMany({
+        where: {
+          isActive: true,
+          role: { in: ['SUPER_ADMIN', 'DIRECTION', 'ADMIN', 'VIE_SCOLAIRE'] },
+        },
+        select: { id: true, role: true },
+      }),
+      this.prisma.profile.findMany({
+        where: { isActive: true, role: 'PROF' },
+        select: { id: true },
+      }),
+      this.prisma.classGroup.findMany({
+        where: dto.classGroupId ? { id: dto.classGroupId } : undefined,
+        include: {
+          enrollments: { select: { studentId: true } },
+        },
+      }),
+      this.prisma.parentStudent.findMany({
+        select: { parentId: true, studentId: true },
+      }),
+    ]);
+
+    const staffIds = staff.map((s) => s.id);
+    const teacherIds = teachers.map((t) => t.id);
+
+    // 1. Canal interne Direction & Administration (invisibles aux profs/parents/élèves)
+    await this.upsertAutoChannel({
+      type: 'staff_internal',
+      title: '🛡️ Coordination Direction & Administration',
+      memberIds: staffIds,
+    });
+
+    // 2. Canal Équipe & Annonces Professeurs (profs + staff)
+    await this.upsertAutoChannel({
+      type: 'teachers_team',
+      title: '🎓 Annonces & Équipe Professeurs',
+      memberIds: [...staffIds, ...teacherIds],
+    });
+
+    // 3. Pour chaque classe : 1 salon Annonces Élèves/Adultes + 1 salon Annonces Parents
+    for (const cls of classes) {
+      const studentIds = cls.enrollments.map((e) => e.studentId);
+      const parentIds = parentLinks
+        .filter((l) => studentIds.includes(l.studentId))
+        .map((l) => l.parentId);
+
+      // Salon Élèves (inclut automatiquement les élèves adultes sans parent)
+      await this.upsertAutoChannel({
+        type: 'announcement',
+        title: `📢 Annonces Classe — ${cls.name}`,
+        classGroupId: cls.id,
+        memberIds: [...staffIds, ...teacherIds, ...studentIds],
+      });
+
+      // Salon Parents de la classe (rempli automatiquement via les liens parent <-> enfant)
+      await this.upsertAutoChannel({
+        type: 'parent_announcements',
+        title: `📢 Annonces Parents — ${cls.name}`,
+        classGroupId: cls.id,
+        memberIds: [...staffIds, ...teacherIds, ...parentIds],
+      });
+    }
+
+    await this.cache?.invalidatePrefix('pedagogie:unread:');
+    return this.listAutoChannels();
+  }
+
+  async listAutoChannels() {
+    const autoTypes = ['staff_internal', 'teachers_team', 'announcement', 'parent_announcements'];
+    const convs = await this.prisma.chatConversation.findMany({
+      where: { type: { in: autoTypes } },
+      include: {
+        participants: {
+          include: {
+            user: { select: { id: true, firstName: true, lastName: true, role: true } },
+          },
+        },
+        _count: { select: { messages: true, participants: true } },
+      },
+      orderBy: [{ type: 'asc' }, { title: 'asc' }],
+    });
+
+    return convs.map((c) => ({
+      id: c.id,
+      type: c.type,
+      title: c.title,
+      classGroupId: c.classGroupId,
+      participantsCount: c._count.participants,
+      messagesCount: c._count.messages,
+      participants: c.participants.map((p) => p.user),
+      updatedAt: c.updatedAt,
+    }));
   }
 }

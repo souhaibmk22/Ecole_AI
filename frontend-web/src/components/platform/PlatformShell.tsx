@@ -101,6 +101,8 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
           items: [
             { label: "Devoirs & Évaluations", href: "/admin/devoirs", icon: FileCheck },
             { label: "Supports & Cours", href: "/admin/cours", icon: BookOpen },
+            { label: "Demandes, RDV & Avis", href: "/admin/demandes", icon: Calendar },
+            { label: "Salons Automatiques", href: "/admin/salons", icon: MessageSquare },
             { label: "Messagerie & Mineurs", href: "/admin/messages", icon: MessageSquare },
           ],
         },
@@ -114,6 +116,7 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
             { label: "Présences & Appel", href: "/admin/presences", icon: Award },
             { label: "Planning & EDT", href: "/admin/planning", icon: Calendar },
             { label: "Utilisateurs & Liens", href: "/admin/utilisateurs", icon: Users },
+            { label: "RDV & Demandes", href: "/admin/demandes", icon: Calendar },
             { label: "Messagerie & Mineurs", href: "/admin/messages", icon: MessageSquare },
           ],
         },
@@ -143,6 +146,8 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
           items: [
             { label: "Devoirs & Évaluations", href: "/admin/devoirs", icon: FileCheck },
             { label: "Supports & Cours", href: "/admin/cours", icon: BookOpen },
+            { label: "Demandes, RDV & Avis", href: "/admin/demandes", icon: Calendar },
+            { label: "Salons Automatiques", href: "/admin/salons", icon: MessageSquare },
             { label: "Messagerie & Mineurs", href: "/admin/messages", icon: MessageSquare },
           ],
         },
@@ -193,6 +198,7 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
           sectionTitle: "Relation École & Offres",
           items: [
             { label: "Paiements & Offres (DA)", href: "/parent/paiements", icon: CreditCard },
+            { label: "Cours Partic., RDV & Avis", href: "/demandes", icon: Calendar },
             { label: "Messagerie Établissement", href: "/parent/messages", icon: MessageSquare },
           ],
         },
@@ -218,6 +224,7 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
         sectionTitle: "Résultats & Échanges",
         items: [
           { label: "Mes Notes & Progrès", href: "/etudiant/notes", icon: Award },
+          { label: "Cours Partic., RDV & Avis", href: "/demandes", icon: Calendar },
           { label: "Messagerie & Salons", href: "/etudiant/messages", icon: MessageSquare },
         ],
       },

@@ -58,7 +58,7 @@ export default function ParentPlanningClientView({
   const [className, setClassName] = useState<string>("");
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<"all" | "present" | "absences" | "replays" | "live">("all");
-  const [viewMode, setViewMode] = useState<"timetable" | "cards" | "table">("timetable");
+  const [viewMode, setViewMode] = useState<"timetable" | "cards">("timetable");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedReplaySession, setSelectedReplaySession] = useState<any | null>(null);
 
@@ -280,51 +280,60 @@ export default function ParentPlanningClientView({
       {/* ========================================================= */}
       {planningTab === "courses" && (
         <div className="space-y-6 animate-in fade-in duration-200">
-          {/* 📊 Cartes Statistiques d'Assiduité & Présences de l'enfant */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* Taux d'assiduité */}
-            <div className="bg-white p-5 rounded-3xl border border-navy/5 shadow-xs space-y-1 hover:shadow-md transition-shadow">
+          {/* Résumé simple & rassurant pour le parent (sans indicateurs BI internes) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {/* Séances programmées / suivies */}
+            <div className="bg-white p-5 rounded-3xl border border-navy/5 shadow-xs space-y-1">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-black uppercase text-teal-dark">Taux d&apos;Assiduité</span>
-                {loading ? (
-                  <Loader2 className="w-3.5 h-3.5 text-teal-dark animate-spin" />
-                ) : (
-                  <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-                    attendanceRate >= 90
-                      ? "bg-emerald-50 text-emerald-700"
-                      : attendanceRate >= 75
-                      ? "bg-amber-50 text-amber-700"
-                      : "bg-red-50 text-red-700"
-                  }`}>
-                    {attendanceRate >= 90 ? "Excellent" : attendanceRate >= 75 ? "Régulier" : "Vigilance"}
-                  </span>
-                )}
+                <span className="text-[11px] font-black uppercase text-teal-dark">Séances cette période</span>
+                <Calendar className="w-4 h-4 text-turquoise" />
               </div>
               {loading ? (
-                <div className="h-8 w-20 bg-emerald-500/10 rounded-xl animate-pulse my-1" />
+                <div className="h-8 w-16 bg-teal-500/10 rounded-xl animate-pulse my-1" />
               ) : (
-                <div className="text-3xl font-black text-navy">{attendanceRate}%</div>
+                <div className="text-3xl font-black text-navy">{sessions.length}</div>
               )}
-              <p className="text-[10px] text-navy/50">Taux de présence effectif en direct</p>
+              <p className="text-[11px] text-navy/50">
+                Consultez l&apos;emploi du temps ci-dessous
+              </p>
             </div>
 
-            {/* Total cours délivrés */}
-            <div className="bg-white p-5 rounded-3xl border border-navy/5 shadow-xs space-y-1 hover:shadow-md transition-shadow">
-              <span className="text-[11px] font-black uppercase text-navy/50">Cours Dispensés</span>
+            {/* Replays disponibles */}
+            <div className="bg-white p-5 rounded-3xl border border-navy/5 shadow-xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-black uppercase text-navy/60">Replays disponibles</span>
+                <Play className="w-4 h-4 text-turquoise" />
+              </div>
               {loading ? (
                 <div className="h-8 w-16 bg-navy/10 rounded-xl animate-pulse my-1" />
               ) : (
-                <div className="text-3xl font-black text-navy">{endedSessions.length}</div>
+                <div className="text-3xl font-black text-navy">
+                  {sessions.filter((s) => s.replayUrl).length}
+                </div>
               )}
-              <p className="text-[10px] text-navy/50">Séances terminées dans la classe</p>
+              <p className="text-[11px] text-navy/50">
+                Vidéos de révision accessibles
+              </p>
             </div>
 
-            {/* Cours suivis (présent) */}
-            <div className="bg-white p-5 rounded-3xl border border-navy/5 shadow-xs space-y-1 hover:shadow-md transition-shadow">
+            {/* Absences (alerte douce uniquement si >= 1) */}
+            <div
+              className={`p-5 rounded-3xl border shadow-xs space-y-1 ${
+                absentSessionsCount > 0
+                  ? "bg-red-50/60 border-red-200"
+                  : "bg-emerald-50/60 border-emerald-200"
+              }`}
+            >
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-black uppercase text-emerald-700">Présences Validées</span>
-                {loading ? (
-                  <Loader2 className="w-3.5 h-3.5 text-emerald-600 animate-spin" />
+                <span
+                  className={`text-[11px] font-black uppercase ${
+                    absentSessionsCount > 0 ? "text-red-700" : "text-emerald-700"
+                  }`}
+                >
+                  Absences
+                </span>
+                {absentSessionsCount > 0 ? (
+                  <XCircle className="w-4 h-4 text-red-500" />
                 ) : (
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                 )}
@@ -332,39 +341,33 @@ export default function ParentPlanningClientView({
               {loading ? (
                 <div className="h-8 w-16 bg-emerald-500/10 rounded-xl animate-pulse my-1" />
               ) : (
-                <div className="text-3xl font-black text-emerald-600">{attendedSessionsCount}</div>
+                <div
+                  className={`text-3xl font-black ${
+                    absentSessionsCount > 0 ? "text-red-700" : "text-emerald-700"
+                  }`}
+                >
+                  {absentSessionsCount}
+                </div>
               )}
-              <p className="text-[10px] text-navy/50">Séances suivies avec émargement</p>
-            </div>
-
-            {/* Absences */}
-            <div className="bg-white p-5 rounded-3xl border border-navy/5 shadow-xs space-y-1 hover:shadow-md transition-shadow">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-black uppercase text-red-700">Absences Relevées</span>
-                {loading ? (
-                  <Loader2 className="w-3.5 h-3.5 text-red-500 animate-spin" />
-                ) : (
-                  <XCircle className="w-4 h-4 text-red-500" />
-                )}
-              </div>
-              {loading ? (
-                <div className="h-8 w-16 bg-red-500/10 rounded-xl animate-pulse my-1" />
-              ) : (
-                <div className="text-3xl font-black text-red-600">{absentSessionsCount}</div>
-              )}
-              <p className="text-[10px] text-navy/50">
-                {absentSessionsCount === 0 ? "Aucune absence enregistrée" : "Rattrapage possible en Replay"}
+              <p
+                className={`text-[11px] ${
+                  absentSessionsCount > 0 ? "text-red-700/80" : "text-emerald-700/80"
+                }`}
+              >
+                {absentSessionsCount === 0
+                  ? "Aucune absence enregistrée"
+                  : "Rattrapage disponible en Replay"}
               </p>
             </div>
           </div>
 
-          {/* 🧭 Barre de Filtres & Bascule de Vue (Cartes / Feuille d'Émargement) */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-navy/5 shadow-xs">
+          {/* Barre de Filtres & Bascule de Vue (sans débordement) */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-navy/5 shadow-xs">
             {/* Filtres par statut */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 no-scrollbar">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 onClick={() => setFilter("all")}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   filter === "all"
                     ? "bg-navy text-white shadow-xs"
                     : "bg-blue-vlight/50 text-navy/60 hover:bg-navy/5"
@@ -374,7 +377,7 @@ export default function ParentPlanningClientView({
               </button>
               <button
                 onClick={() => setFilter("present")}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-1 cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer ${
                   filter === "present"
                     ? "bg-emerald-600 text-white shadow-xs"
                     : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
@@ -385,7 +388,7 @@ export default function ParentPlanningClientView({
               </button>
               <button
                 onClick={() => setFilter("absences")}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-1 cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer ${
                   filter === "absences"
                     ? "bg-red-600 text-white shadow-xs"
                     : "bg-red-50 text-red-700 hover:bg-red-100"
@@ -396,7 +399,7 @@ export default function ParentPlanningClientView({
               </button>
               <button
                 onClick={() => setFilter("replays")}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-1 cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer ${
                   filter === "replays"
                     ? "bg-turquoise text-white shadow-xs"
                     : "bg-turquoise/10 text-teal-dark hover:bg-turquoise/20"
@@ -407,23 +410,23 @@ export default function ParentPlanningClientView({
               </button>
               <button
                 onClick={() => setFilter("live")}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-1 cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer ${
                   filter === "live"
                     ? "bg-orange text-white shadow-xs"
                     : "bg-orange/10 text-orange hover:bg-orange/20"
                 }`}
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-orange animate-ping" />
-                <span>En Direct ({loading ? "..." : sessions.filter((s) => s.status === "in_progress").length})</span>
+                <span>En Direct ({loading ? "..." : sessions.filter((s) => s.status === "LIVE").length})</span>
               </button>
             </div>
 
-            {/* Bascule de Mode d'Affichage : Emploi du Temps vs Cartes vs Feuille d'Émargement */}
-            <div className="flex items-center gap-1.5 shrink-0 bg-blue-vlight/60 p-1 rounded-xl border border-navy/5">
+            {/* Bascule simple : Emploi du Temps vs Cartes */}
+            <div className="flex items-center gap-1.5 shrink-0 bg-blue-vlight/60 p-1 rounded-xl border border-navy/5 self-start lg:self-auto">
               <button
                 type="button"
                 onClick={() => setViewMode("timetable")}
-                className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                   viewMode === "timetable"
                     ? "bg-white text-navy shadow-xs font-black"
                     : "text-navy/50 hover:text-navy"
@@ -435,7 +438,7 @@ export default function ParentPlanningClientView({
               <button
                 type="button"
                 onClick={() => setViewMode("cards")}
-                className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                   viewMode === "cards"
                     ? "bg-white text-navy shadow-xs font-black"
                     : "text-navy/50 hover:text-navy"
@@ -443,18 +446,6 @@ export default function ParentPlanningClientView({
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
                 <span>Vue Cartes</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("table")}
-                className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                  viewMode === "table"
-                    ? "bg-white text-navy shadow-xs font-black"
-                    : "text-navy/50 hover:text-navy"
-                }`}
-              >
-                <UserCheck className="w-3.5 h-3.5 text-teal-dark" />
-                <span>Feuille d&apos;Émargement</span>
               </button>
             </div>
           </div>
@@ -501,94 +492,6 @@ export default function ParentPlanningClientView({
               isEditable={false}
               onWatchReplay={(sess) => setSelectedReplaySession(sess)}
             />
-          ) : viewMode === "table" ? (
-            /* VUE FEUILLE D'ÉMARGEMENT DÉTAILLÉE */
-            <div className="bg-white rounded-3xl border border-navy/5 shadow-sm overflow-hidden space-y-0">
-              <div className="p-4 sm:p-5 border-b border-navy/5 flex items-center justify-between flex-wrap gap-2">
-                <div className="flex items-center gap-2">
-                  <UserCheck className="w-5 h-5 text-teal-dark" />
-                  <h3 className="font-black text-navy text-sm uppercase tracking-wider">
-                    Feuille d&apos;Émargement Individuelle ({activeChild.firstName})
-                  </h3>
-                </div>
-                <span className="text-xs text-navy/50 font-bold">
-                  {filteredSessions.length} séance(s) répertoriée(s)
-                </span>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="bg-blue-vlight/50 border-b border-navy/5 text-[10px] font-black uppercase text-navy/50">
-                    <tr>
-                      <th className="py-3 px-4">Séance &amp; Matière</th>
-                      <th className="py-3 px-4">Date &amp; Horaire</th>
-                      <th className="py-3 px-4">Professeur</th>
-                      <th className="py-3 px-4">Statut d&apos;Émargement</th>
-                      <th className="py-3 px-4 text-right">Replay Vidéo</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-navy/5">
-                    {filteredSessions.map((sess) => {
-                      const startDate = new Date(sess.startTime);
-                      const isEnded = sess.status === "ENDED";
-                      const isLive = sess.status === "in_progress";
-                      const isPresent = sess.attendance?.present;
-
-                      return (
-                        <tr key={sess.id} className="hover:bg-blue-vlight/30 transition-colors">
-                          <td className="py-3.5 px-4">
-                            <div className="font-bold text-navy">{sess.title}</div>
-                            <div className="text-[10px] text-teal-dark font-black uppercase">
-                              {sess.subject?.name}
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-4 text-navy/70 font-medium whitespace-nowrap">
-                            {startDate.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })}{" "}
-                            à {startDate.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
-                          </td>
-                          <td className="py-3.5 px-4 text-navy/80 font-medium">
-                            {sess.teacher?.firstName} {sess.teacher?.lastName}
-                          </td>
-                          <td className="py-3.5 px-4">
-                            {isLive ? (
-                              <span className="inline-flex items-center gap-1 font-bold text-white bg-orange px-2.5 py-0.5 rounded-full text-[10px] animate-pulse">
-                                <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" /> En Direct
-                              </span>
-                            ) : isPresent ? (
-                              <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full text-[10px]">
-                                <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Présent(e)
-                              </span>
-                            ) : isEnded ? (
-                              <span className="inline-flex items-center gap-1 font-bold text-red-700 bg-red-50 border border-red-200 px-2.5 py-0.5 rounded-full text-[10px]">
-                                <XCircle className="w-3 h-3 text-red-600" /> Absent(e)
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 font-bold text-sky-700 bg-sky-50 px-2.5 py-0.5 rounded-full text-[10px]">
-                                ⏳ Programmé
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-3.5 px-4 text-right">
-                            {sess.replayUrl ? (
-                              <button
-                                type="button"
-                                onClick={() => setSelectedReplaySession(sess)}
-                                className="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-turquoise/15 hover:bg-turquoise text-teal-dark hover:text-white font-bold text-[11px] transition-all cursor-pointer shadow-2xs"
-                              >
-                                <Play className="w-3 h-3 fill-current" />
-                                <span>Replay</span>
-                              </button>
-                            ) : (
-                              <span className="text-navy/30 text-[10px] italic">Non dispo</span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
           ) : (
             /* VUE CARTES DE COURS */
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">

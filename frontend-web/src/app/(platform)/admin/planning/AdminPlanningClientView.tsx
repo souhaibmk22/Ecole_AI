@@ -44,13 +44,59 @@ import {
   updateMeetingReplayUrlAction,
   toggleLiveSessionReplayVisibilityAction,
   toggleMeetingReplayVisibilityAction,
+  fetchTeacherAvailabilitiesAction,
 } from "./actions";
 import { attachReplayUrlAction } from "@/app/(platform)/prof/planning/actions";
+
+const AVAIL_DAYS = [
+  { value: 0, label: "Dimanche" },
+  { value: 1, label: "Lundi" },
+  { value: 2, label: "Mardi" },
+  { value: 3, label: "Mercredi" },
+  { value: 4, label: "Jeudi" },
+  { value: 5, label: "Vendredi" },
+  { value: 6, label: "Samedi" },
+];
+
+function getNextDateForDayOfWeek(dayOfWeek: number): string {
+  const now = new Date();
+  const currentDay = now.getDay();
+  const diff = (dayOfWeek - currentDay + 7) % 7;
+  const target = new Date(now);
+  target.setDate(now.getDate() + diff);
+  return target.toISOString().slice(0, 10);
+}
+
+function parseHHMMToMinutes(time?: string): number {
+  if (!time) return 0;
+  const [h, m] = time.split(":").map((n) => parseInt(n, 10));
+  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+}
+
+function isAvailabilityBooked(slot: any, sessions: LiveSession[]): boolean {
+  const slotDay = Number(slot.dayOfWeek);
+  const slotStart = parseHHMMToMinutes(slot.startTime);
+  const slotEnd = parseHHMMToMinutes(slot.endTime);
+
+  return sessions.some((s) => {
+    if (!s || s.status === "CANCELLED") return false;
+    if (s.teacherId !== slot.teacherId) return false;
+    const startDate = new Date(s.startTime);
+    const endDate = new Date(s.endTime);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return false;
+    if (startDate.getDay() !== slotDay) return false;
+
+    const sessStart = startDate.getHours() * 60 + startDate.getMinutes();
+    const sessEnd = endDate.getHours() * 60 + endDate.getMinutes();
+    return sessStart < slotEnd && sessEnd > slotStart;
+  });
+}
 
 interface AdminPlanningClientViewProps {
   admin: Profile;
   initialSessions: LiveSession[];
   initialMeetings?: AdminMeeting[];
+  initialAvailabilities?: any[];
   classes: ClassItem[];
   allSubjects: SubjectItem[];
   allTeachers: Profile[];
@@ -60,14 +106,21 @@ export default function AdminPlanningClientView({
   admin,
   initialSessions,
   initialMeetings = [],
+  initialAvailabilities = [],
   classes,
   allSubjects,
   allTeachers,
 }: AdminPlanningClientViewProps) {
-  const [planningTab, setPlanningTab] = useState<"classes" | "meetings">("classes");
+  const [planningTab, setPlanningTab] = useState<"classes" | "meetings" | "availabilities">("classes");
+  const [availabilities, setAvailabilities] = useState<any[]>(initialAvailabilities);
+  const [loadingAvailabilities, setLoadingAvailabilities] = useState(false);
+  const [availTeacherFilter, setAvailTeacherFilter] = useState<string>("all");
 
-  const handleSelectPlanningTab = (tab: "classes" | "meetings") => {
+  const handleSelectPlanningTab = (tab: "classes" | "meetings" | "availabilities") => {
     setPlanningTab(tab);
+    if (tab === "availabilities") {
+      refreshAvailabilities();
+    }
     if (typeof window !== "undefined") {
       try {
         localStorage.setItem("admin_planning_tab", tab);
@@ -78,21 +131,31 @@ export default function AdminPlanningClientView({
     }
   };
 
+  const refreshAvailabilities = async () => {
+    setLoadingAvailabilities(true);
+    const res = await fetchTeacherAvailabilitiesAction();
+    if (res.success && Array.isArray(res.data)) {
+      setAvailabilities(res.data);
+    }
+    setLoadingAvailabilities(false);
+  };
+
   useEffect(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const urlTab = params.get("tab");
-      if (urlTab === "meetings" || urlTab === "classes") {
+      if (urlTab === "meetings" || urlTab === "classes" || urlTab === "availabilities") {
         setPlanningTab(urlTab);
       } else {
         const savedTab = localStorage.getItem("admin_planning_tab");
-        if (savedTab === "meetings" || savedTab === "classes") {
-          setPlanningTab(savedTab as "classes" | "meetings");
+        if (savedTab === "meetings" || savedTab === "classes" || savedTab === "availabilities") {
+          setPlanningTab(savedTab as "classes" | "meetings" | "availabilities");
         }
       }
     }
   }, []);
   const [sessions, setSessions] = useState<LiveSession[]>(initialSessions);
+  const freeAvailabilities = availabilities.filter((a) => !isAvailabilityBooked(a, sessions));
   const [meetings, setMeetings] = useState<AdminMeeting[]>(initialMeetings);
   const [activeSupervisionSession, setActiveSupervisionSession] = useState<LiveSession | null>(null);
   const [activeMeetingSession, setActiveMeetingSession] = useState<AdminMeeting | null>(null);
@@ -771,6 +834,25 @@ export default function AdminPlanningClientView({
             <span className="w-2.5 h-2.5 rounded-full bg-orange animate-ping" />
           )}
         </button>
+
+        <button
+          onClick={() => handleSelectPlanningTab("availabilities")}
+          className={`flex-1 py-3 px-5 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2.5 cursor-pointer ${
+            planningTab === "availabilities"
+              ? "bg-white text-navy shadow-md border border-navy/5 ring-1 ring-teal-400/40"
+              : "text-navy/60 hover:text-navy hover:bg-white/40"
+          }`}
+        >
+          <Clock className={`w-4 h-4 ${planningTab === "availabilities" ? "text-turquoise" : "text-navy/40"}`} />
+          <span>3. Disponibilités Profs</span>
+          <span
+            className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+              planningTab === "availabilities" ? "bg-turquoise/15 text-teal-dark" : "bg-navy/10 text-navy/60"
+            }`}
+          >
+            {freeAvailabilities.length}
+          </span>
+        </button>
       </div>
 
       {/* Metrics Banner */}
@@ -928,15 +1010,6 @@ export default function AdminPlanningClientView({
                 📋 Vue Cartes &amp; Filtres ({sessions.length})
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={openScheduleModal}
-              className="bg-orange hover:bg-orange/90 text-white font-bold text-xs px-4 py-2 rounded-xl shadow-md shadow-orange/20 transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>+ Planifier un cours</span>
-            </button>
           </div>
 
           {/* VUE 1 : EMPLOI DU TEMPS HEBDOMADAIRE MODIFIABLE (FIGMA MAQUETTE) */}
@@ -947,6 +1020,7 @@ export default function AdminPlanningClientView({
               sessions={sessions}
               role="ADMIN"
               isEditable={true}
+              hideHeaderCreateButton={true}
               onAddSession={(newSess) => {
                 setSessions((prev) => [newSess as LiveSession, ...prev]);
               }}
@@ -1483,6 +1557,138 @@ export default function AdminPlanningClientView({
         </div>
       )}
 
+      {/* ONGLET 3 : DISPONIBILITÉS DES PROFESSEURS */}
+      {planningTab === "availabilities" && !activeSupervisionSession && !activeMeetingSession && (
+        <div className="bg-white rounded-3xl p-6 border border-navy/5 shadow-sm space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-navy/5 pb-4">
+            <div>
+              <h2 className="text-lg font-black text-navy flex items-center gap-2">
+                <Clock className="w-5 h-5 text-turquoise" />
+                Disponibilités Hebdomadaires des Professeurs
+              </h2>
+              <p className="text-xs text-navy/60 mt-0.5">
+                Consultez les créneaux déclarés par chaque enseignant et cliquez sur &laquo;&nbsp;Planifier&nbsp;&raquo; pour créer une séance directement.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={availTeacherFilter}
+                onChange={(e) => setAvailTeacherFilter(e.target.value)}
+                className="px-3 py-2 bg-blue-vlight/60 border border-navy/10 rounded-xl text-xs font-bold text-navy outline-none cursor-pointer"
+              >
+                <option value="all">Tous les professeurs ({allTeachers.length})</option>
+                {allTeachers.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {`${t.firstName || ""} ${t.lastName || ""}`.trim() || t.email}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={refreshAvailabilities}
+                disabled={loadingAvailabilities}
+                className="px-3 py-2 rounded-xl bg-blue-vlight/70 hover:bg-blue-vlight text-navy text-xs font-bold border border-navy/10 cursor-pointer disabled:opacity-50"
+              >
+                {loadingAvailabilities ? "..." : "Actualiser"}
+              </button>
+            </div>
+          </div>
+
+          {(() => {
+            const filtered = freeAvailabilities.filter(
+              (a) => availTeacherFilter === "all" || a.teacherId === availTeacherFilter
+            );
+            if (filtered.length === 0) {
+              return (
+                <div className="py-12 text-center bg-slate-50 rounded-2xl border border-dashed border-navy/15 space-y-2">
+                  <Clock className="w-8 h-8 text-navy/25 mx-auto" />
+                  <p className="text-sm font-bold text-navy/70">Aucune disponibilité enregistrée</p>
+                  <p className="text-xs text-navy/50">
+                    Les enseignants peuvent saisir leurs créneaux depuis leur espace &laquo;&nbsp;Mes Disponibilités&nbsp;&raquo;.
+                  </p>
+                </div>
+              );
+            }
+
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {AVAIL_DAYS.map((day) => {
+                  const daySlots = filtered.filter((a) => Number(a.dayOfWeek) === day.value);
+                  if (daySlots.length === 0) return null;
+                  return (
+                    <div
+                      key={day.value}
+                      className="rounded-2xl border border-navy/10 bg-slate-50/70 p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between border-b border-navy/5 pb-2">
+                        <span className="text-xs font-black uppercase tracking-wider text-navy">
+                          {day.label}
+                        </span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-turquoise/15 text-teal-dark">
+                          {daySlots.length} créneau{daySlots.length > 1 ? "x" : ""}
+                        </span>
+                      </div>
+                      <div className="space-y-2.5">
+                        {daySlots.map((slot) => {
+                          const teacherName = slot.teacher
+                            ? `${slot.teacher.firstName || ""} ${slot.teacher.lastName || ""}`.trim() || slot.teacher.pseudo
+                            : "Professeur";
+                          return (
+                            <div
+                              key={slot.id}
+                              className="bg-white rounded-xl p-3 border border-navy/10 shadow-2xs space-y-2"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <div className="text-xs font-black text-navy">{teacherName}</div>
+                                  <div className="text-[11px] font-bold text-teal-dark flex items-center gap-1 mt-0.5">
+                                    <Clock3 className="w-3 h-3" />
+                                    {slot.startTime} – {slot.endTime}
+                                  </div>
+                                </div>
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-blue-vlight text-navy/70">
+                                  {slot.mode || "PRESENTIEL"}
+                                </span>
+                              </div>
+                              {slot.note && (
+                                <p className="text-[11px] text-navy/60">{slot.note}</p>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const initialClassId = classes[0]?.id || "";
+                                  setScheduleClassId(initialClassId);
+                                  const classSubjects = allSubjects.filter(
+                                    (s) => s.classGroupId === initialClassId
+                                  );
+                                  if (classSubjects[0]) {
+                                    setScheduleSubjectId(classSubjects[0].id);
+                                    setScheduleTitle(`Séance : ${classSubjects[0].name}`);
+                                  }
+                                  setScheduleTeacherId(slot.teacherId);
+                                  setScheduleDate(getNextDateForDayOfWeek(Number(slot.dayOfWeek)));
+                                  setScheduleStartTime(slot.startTime);
+                                  setScheduleEndTime(slot.endTime);
+                                  setCreateModalOpen(true);
+                                }}
+                                className="w-full py-1.5 px-3 rounded-lg bg-orange/10 hover:bg-orange hover:text-white text-orange text-[11px] font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                Planifier une séance
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
       {/* MODALE : PROGRAMMER UNE RÉUNION INSTITUTIONNELLE */}
       {createMeetingModalOpen && (
         <div className="fixed inset-0 md:left-72 z-50 bg-navy/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 md:p-6 overflow-y-auto animate-in fade-in">
@@ -1697,6 +1903,42 @@ export default function AdminPlanningClientView({
                     );
                   })}
                 </select>
+                {(() => {
+                  const teacherSlots = freeAvailabilities.filter((a) => a.teacherId === scheduleTeacherId);
+                  if (teacherSlots.length === 0) {
+                    return (
+                      <p className="text-[10px] text-navy/45 mt-1.5">
+                        Aucune disponibilité déclarée par ce professeur.
+                      </p>
+                    );
+                  }
+                  return (
+                    <div className="mt-2 space-y-1">
+                      <span className="text-[10px] font-bold text-teal-dark uppercase">
+                        Créneaux disponibles (cliquez pour appliquer) :
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {teacherSlots.map((slot) => {
+                          const dLabel = AVAIL_DAYS.find((d) => d.value === Number(slot.dayOfWeek))?.label?.slice(0, 3) || `J${slot.dayOfWeek}`;
+                          return (
+                            <button
+                              key={slot.id}
+                              type="button"
+                              onClick={() => {
+                                setScheduleDate(getNextDateForDayOfWeek(Number(slot.dayOfWeek)));
+                                setScheduleStartTime(slot.startTime);
+                                setScheduleEndTime(slot.endTime);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-turquoise hover:text-white text-teal-dark border border-teal-200 text-[10px] font-bold transition-all cursor-pointer"
+                            >
+                              {dLabel} {slot.startTime}–{slot.endTime}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* 4. Titre de la séance */}

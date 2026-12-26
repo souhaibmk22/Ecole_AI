@@ -151,33 +151,33 @@ export async function createAdminMeetingAction(formData: {
   endTime?: string;
   customUserIds?: string[];
 }) {
+  const token = await getAuthToken();
   const profile = (await getCurrentUserProfile()) || MOCK_USERS.ADMIN;
-  const cls = formData.classId
-    ? MOCK_CLASSES_LIST.find((c) => c.id === formData.classId)
-    : null;
-
-  const newMeeting: AdminMeeting = {
-    id: `meet-${Date.now()}`,
-    title: formData.title.trim(),
-    description: formData.description?.trim() || null,
-    createdBy: profile.id,
-    targetAudience: formData.targetAudience,
-    classGroupId: formData.classId || null,
-    roomName: `meeting-${crypto.randomUUID().toLowerCase()}`,
-    startTime: formData.startTime,
-    endTime: formData.endTime || null,
-    status: "SCHEDULED",
-    replayUrl: null,
-    isReplayPublic: true,
-    createdAt: new Date().toISOString(),
-    creator: profile as any,
-    class: cls ? ({ id: cls.id, name: cls.name } as any) : null,
-  };
-
-  revalidatePath("/admin/planning");
-  revalidatePath("/parent/planning");
-  revalidatePath("/prof/planning");
-  return { success: true, data: newMeeting, error: undefined as string | undefined };
+  try {
+    const raw = await gatewayFetch<any>("/scolarite/meetings", {
+      method: "POST",
+      token,
+      body: JSON.stringify({
+        title: formData.title.trim(),
+        description: formData.description?.trim() || undefined,
+        createdBy: profile.id,
+        targetAudience: formData.targetAudience,
+        classGroupId: formData.classId || undefined,
+        startTime: formData.startTime,
+        endTime: formData.endTime || undefined,
+      }),
+    });
+    revalidatePath("/admin/planning");
+    revalidatePath("/parent/planning");
+    revalidatePath("/prof/planning");
+    return { success: true, data: raw as AdminMeeting, error: undefined as string | undefined };
+  } catch (err: any) {
+    return {
+      success: false,
+      data: undefined as any,
+      error: (err?.message || "Erreur création réunion.") as string | undefined,
+    };
+  }
 }
 
 export async function fetchAdminMeetingsAction(): Promise<{
@@ -185,7 +185,16 @@ export async function fetchAdminMeetingsAction(): Promise<{
   data: AdminMeeting[];
   error?: string;
 }> {
-  return { success: true, data: MOCK_MEETINGS };
+  const token = await getAuthToken();
+  try {
+    const raw = await gatewayFetch<AdminMeeting[]>("/scolarite/meetings", {
+      token,
+      timeoutMs: 2500,
+    });
+    return { success: true, data: Array.isArray(raw) ? raw : [] };
+  } catch {
+    return { success: true, data: [] };
+  }
 }
 
 export async function fetchUserMeetingsAction(): Promise<{
@@ -193,35 +202,72 @@ export async function fetchUserMeetingsAction(): Promise<{
   data: AdminMeeting[];
   error?: string;
 }> {
-  return { success: true, data: MOCK_MEETINGS };
+  return fetchAdminMeetingsAction();
 }
 
 export async function updateAdminMeetingStatusAction(
-  _meetingId: string,
-  _status: "SCHEDULED" | "LIVE" | "ENDED"
+  meetingId: string,
+  status: "SCHEDULED" | "LIVE" | "ENDED"
 ) {
-  revalidatePath("/admin/planning");
-  revalidatePath("/parent/planning");
-  revalidatePath("/prof/planning");
-  return { success: true, error: undefined as string | undefined };
+  const token = await getAuthToken();
+  const profile = await getCurrentUserProfile();
+  try {
+    await gatewayFetch(`/scolarite/meetings/${encodeURIComponent(meetingId)}`, {
+      method: "PATCH",
+      token,
+      body: JSON.stringify({ status, actorId: profile?.id }),
+    });
+    revalidatePath("/admin/planning");
+    revalidatePath("/parent/planning");
+    revalidatePath("/prof/planning");
+    return { success: true, error: undefined as string | undefined };
+  } catch (err: any) {
+    return { success: false, error: (err?.message || "Erreur statut réunion.") as string | undefined };
+  }
 }
 
-export async function deleteAdminMeetingAction(_meetingId: string) {
-  revalidatePath("/admin/planning");
-  revalidatePath("/parent/planning");
-  revalidatePath("/prof/planning");
-  return { success: true, error: undefined as string | undefined };
+export async function deleteAdminMeetingAction(meetingId: string) {
+  const token = await getAuthToken();
+  const profile = await getCurrentUserProfile();
+  try {
+    await gatewayFetch(
+      `/scolarite/meetings/${encodeURIComponent(meetingId)}?actorId=${encodeURIComponent(profile?.id || "")}`,
+      { method: "DELETE", token }
+    );
+    revalidatePath("/admin/planning");
+    revalidatePath("/parent/planning");
+    revalidatePath("/prof/planning");
+    return { success: true, error: undefined as string | undefined };
+  } catch (err: any) {
+    return { success: false, error: (err?.message || "Erreur suppression réunion.") as string | undefined };
+  }
 }
 
 export async function updateMeetingReplayUrlAction(
-  _meetingId: string,
-  _replayUrl: string,
-  _isReplayPublic: boolean = true
+  meetingId: string,
+  replayUrl: string,
+  isReplayPublic: boolean = true
 ) {
-  revalidatePath("/admin/planning");
-  revalidatePath("/parent/planning");
-  revalidatePath("/prof/planning");
-  return { success: true, error: undefined as string | undefined };
+  const token = await getAuthToken();
+  const profile = await getCurrentUserProfile();
+  try {
+    await gatewayFetch(`/scolarite/meetings/${encodeURIComponent(meetingId)}`, {
+      method: "PATCH",
+      token,
+      body: JSON.stringify({
+        replayUrl: replayUrl.trim() || null,
+        isReplayPublic,
+        status: replayUrl.trim() ? "ENDED" : undefined,
+        actorId: profile?.id,
+      }),
+    });
+    revalidatePath("/admin/planning");
+    revalidatePath("/parent/planning");
+    revalidatePath("/prof/planning");
+    return { success: true, error: undefined as string | undefined };
+  } catch (err: any) {
+    return { success: false, error: (err?.message || "Erreur replay réunion.") as string | undefined };
+  }
 }
 
 export async function updateAdminMeetingAction(formData: {
@@ -234,30 +280,49 @@ export async function updateAdminMeetingAction(formData: {
   endTime?: string;
   isReplayPublic?: boolean;
 }) {
-  const existing =
-    MOCK_MEETINGS.find((m) => m.id === formData.meetingId) || MOCK_MEETINGS[0];
-
-  const updated: AdminMeeting = {
-    ...existing,
-    id: formData.meetingId,
-    title: formData.title.trim(),
-    description: formData.description?.trim() || null,
-    targetAudience: formData.targetAudience,
-    classGroupId: formData.classId || null,
-    startTime: formData.startTime,
-    endTime: formData.endTime || null,
-  };
-
-  revalidatePath("/admin/planning");
-  revalidatePath("/parent/planning");
-  revalidatePath("/prof/planning");
-  return { success: true, data: updated, error: undefined as string | undefined };
+  const token = await getAuthToken();
+  const profile = await getCurrentUserProfile();
+  try {
+    const updated = await gatewayFetch<AdminMeeting>(
+      `/scolarite/meetings/${encodeURIComponent(formData.meetingId)}`,
+      {
+        method: "PATCH",
+        token,
+        body: JSON.stringify({
+          title: formData.title.trim(),
+          description: formData.description?.trim() || undefined,
+          targetAudience: formData.targetAudience,
+          classGroupId: formData.classId || undefined,
+          startTime: formData.startTime,
+          endTime: formData.endTime || undefined,
+          isReplayPublic: formData.isReplayPublic,
+          actorId: profile?.id,
+        }),
+      }
+    );
+    revalidatePath("/admin/planning");
+    revalidatePath("/parent/planning");
+    revalidatePath("/prof/planning");
+    return { success: true, data: updated, error: undefined as string | undefined };
+  } catch (err: any) {
+    return {
+      success: false,
+      data: undefined as any,
+      error: (err?.message || "Erreur modification réunion.") as string | undefined,
+    };
+  }
 }
 
 export async function toggleLiveSessionReplayVisibilityAction(
-  _sessionId: string,
+  sessionId: string,
   isPublic: boolean
 ) {
+  const token = await getAuthToken();
+  await gatewayFetch(`/scolarite/sessions/${encodeURIComponent(sessionId)}`, {
+    method: "PATCH",
+    token,
+    body: JSON.stringify({ isReplayPublic: isPublic }),
+  }).catch(() => {});
   revalidatePath("/admin/planning");
   revalidatePath("/prof/planning");
   revalidatePath("/etudiant/planning");
@@ -265,11 +330,35 @@ export async function toggleLiveSessionReplayVisibilityAction(
 }
 
 export async function toggleMeetingReplayVisibilityAction(
-  _meetingId: string,
+  meetingId: string,
   isPublic: boolean
 ) {
+  const token = await getAuthToken();
+  await gatewayFetch(`/scolarite/meetings/${encodeURIComponent(meetingId)}`, {
+    method: "PATCH",
+    token,
+    body: JSON.stringify({ isReplayPublic: isPublic }),
+  }).catch(() => {});
   revalidatePath("/admin/planning");
   revalidatePath("/parent/planning");
   revalidatePath("/prof/planning");
   return { success: true, isPublic, error: undefined as string | undefined };
+}
+
+export async function fetchTeacherAvailabilitiesAction(teacherId?: string) {
+  const token = await getAuthToken();
+  try {
+    const qs = teacherId ? `?teacherId=${encodeURIComponent(teacherId)}` : "";
+    const raw = await gatewayFetch<any[]>(`/scolarite/availabilities${qs}`, {
+      token,
+      timeoutMs: 3000,
+    });
+    return { success: true, data: Array.isArray(raw) ? raw : [] };
+  } catch (err: any) {
+    return {
+      success: false,
+      data: [] as any[],
+      error: err?.message || "Impossible de charger les disponibilités.",
+    };
+  }
 }

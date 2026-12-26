@@ -630,18 +630,20 @@ model CourseEvaluation {
 }
 
 model ChatConversation {
-  id        String   @id @default(uuid())
-  type      String   @default("direct") // direct | supervised | class
-  title     String?
-  studentId String?  @map("student_id") // Renseigné pour les discussions encadrées mineur (protection des mineurs)
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id           String   @id @default(uuid())
+  type         String   @default("direct") // direct | supervised | class | announcement | parent_announcements | teachers_team | staff_internal
+  title        String?
+  studentId    String?  @map("student_id") // Renseigné pour les discussions encadrées mineur (protection des mineurs)
+  classGroupId String?  @map("class_group_id") // Renseigné pour les salons automatiques liés à une classe
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
   participants ChatParticipant[]
   messages     ChatMessage[]
 
   @@index([type, updatedAt])
   @@index([studentId, updatedAt])
+  @@index([classGroupId, type])
   @@map("chat_conversations")
 }
 
@@ -671,5 +673,64 @@ model ChatMessage {
 
   @@index([conversationId, createdAt])
   @@map("chat_messages")
+}
+
+model AdminMeeting {
+  id             String   @id @default(uuid())
+  title          String
+  description    String?
+  createdBy      String   @map("created_by")
+  targetAudience String   @default("all_parents") @map("target_audience")
+  classGroupId   String?  @map("class_group_id")
+  roomName       String   @map("room_name")
+  startTime      DateTime @map("start_time")
+  endTime        DateTime? @map("end_time")
+  status         String   @default("SCHEDULED") // SCHEDULED | LIVE | ENDED
+  replayUrl      String?  @map("replay_url")
+  isReplayPublic Boolean  @default(true) @map("is_replay_public")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@index([startTime])
+  @@index([targetAudience])
+  @@map("admin_meetings")
+}
+
+model PrivateCourseRequest {
+  id            String   @id @default(uuid())
+  requesterId   String   @map("requester_id")
+  studentId     String   @map("student_id")
+  subjectName   String   @map("subject_name")
+  teacherId     String?  @map("teacher_id")
+  objective     String
+  preferredDate String   @map("preferred_date")
+  hoursCount    Int      @default(2) @map("hours_count")
+  notes         String?
+  status        String   @default("EN_ATTENTE") // EN_ATTENTE | ACCEPTEE | REFUSEE
+  adminNote     String?  @map("admin_note")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@index([requesterId, createdAt])
+  @@index([studentId, createdAt])
+  @@index([status])
+  @@map("private_course_requests")
+}
+
+model Appointment {
+  id            String   @id @default(uuid())
+  requesterId   String   @map("requester_id")
+  subject       String
+  message       String?
+  preferredDate String   @map("preferred_date")
+  confirmedSlot String?  @map("confirmed_slot")
+  status        String   @default("EN_ATTENTE") // EN_ATTENTE | CONFIRME | ANNULE
+  adminNote     String?  @map("admin_note")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@index([requesterId, createdAt])
+  @@index([status])
+  @@map("appointments")
 }
 

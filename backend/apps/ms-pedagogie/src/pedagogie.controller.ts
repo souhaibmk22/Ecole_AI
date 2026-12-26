@@ -132,4 +132,14 @@ export class PedagogieController {
   getUnreadCount(@Payload() payload: { userId: string }) {
     return this.pedagogieService.getUnreadCount(payload.userId);
   }
+
+  @MessagePattern(PEDAGOGIE_PATTERNS.SYNC_AUTO_CHANNELS)
+  syncAutoChannels(@Payload() payload: { classGroupId?: string; actorId?: string }) {
+    return this.pedagogieService.syncAutoChannels(payload || {});
+  }
+
+  @MessagePattern(PEDAGOGIE_PATTERNS.LIST_AUTO_CHANNELS)
+  listAutoChannels() {
+    return this.pedagogieService.listAutoChannels();
+  }
 }

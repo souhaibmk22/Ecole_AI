@@ -115,6 +115,8 @@ export class GatewayController {
 
   @ApiTags('Auth & Utilisateurs (MS-Auth)')
   @Patch('users/:id/finance-visibility')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN', 'PARENT')
   @ApiOperation({ summary: 'Autoriser ou restreindre la consultation financière pour un élève' })
   toggleStudentFinanceAccess(
     @Param('id') id: string,
@@ -129,6 +131,8 @@ export class GatewayController {
 
   @ApiTags('Auth & Utilisateurs (MS-Auth)')
   @Patch('users/:id/status')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
   @ApiOperation({ summary: 'Activer ou suspendre/désactiver un compte utilisateur avec motif' })
   setUserActive(
     @Param('id') id: string,
@@ -358,12 +362,16 @@ export class GatewayController {
 
   @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
   @Post('scolarite/classes')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
   createClass(@Body() body: any) {
     return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.CREATE_CLASS, body);
   }
 
   @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
   @Patch('scolarite/classes/:id')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
   @ApiOperation({ summary: 'Modifier les informations d’une classe (nom, niveau, capacité)' })
   updateClass(@Param('id') id: string, @Body() body: any) {
     return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.UPDATE_CLASS, { id, ...body });
@@ -371,6 +379,8 @@ export class GatewayController {
 
   @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
   @Delete('scolarite/classes/:id')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
   deleteClass(@Param('id') id: string, @Query('actorId') actorId?: string) {
     return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.DELETE_CLASS, { id, actorId });
   }
@@ -454,6 +464,8 @@ export class GatewayController {
 
   @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
   @Post('scolarite/sessions')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN', 'PROF')
   @ApiOperation({ summary: 'Créer une séance (Direction/Admin) avec détection de conflits et init émargement' })
   createSession(@Body() body: any) {
     return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.CREATE_SESSION, body);
@@ -468,6 +480,8 @@ export class GatewayController {
 
   @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
   @Delete('scolarite/sessions/:id')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN', 'PROF')
   deleteSession(@Param('id') id: string, @Query('actorId') actorId?: string) {
     return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.DELETE_SESSION, { id, actorId });
   }
@@ -490,6 +504,8 @@ export class GatewayController {
 
   @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
   @Post('scolarite/sessions/:sessionId/teacher-presence')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN', 'VIE_SCOLAIRE')
   @ApiOperation({ summary: 'Pointer la présence / retard / absence du professeur sur une séance' })
   markTeacherPresence(@Param('sessionId') sessionId: string, @Body() body: any) {
     return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.MARK_TEACHER_PRESENCE, {
@@ -629,6 +645,8 @@ export class GatewayController {
 
   @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
   @Delete('scolarite/availabilities/:id')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN', 'PROF')
   deleteAvailability(@Param('id') id: string, @Query('actorId') actorId?: string) {
     return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.DELETE_AVAILABILITY, { id, actorId });
   }
@@ -876,6 +894,8 @@ export class GatewayController {
 
   @ApiTags('Messagerie Interne (MS-Pedagogie)')
   @Get('messages/supervision')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN', 'VIE_SCOLAIRE')
   @ApiOperation({
     summary: 'Supervision administrative (Protection des mineurs) : consulter tous les échanges impliquant des élèves',
   })
@@ -958,5 +978,139 @@ export class GatewayController {
   @Get('messages/unread/:userId')
   getUnreadCount(@Param('userId') userId: string) {
     return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.GET_UNREAD_COUNT, { userId });
+  }
+
+  @ApiTags('Messagerie Interne (MS-Pedagogie)')
+  @Get('messages/auto-channels')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN', 'VIE_SCOLAIRE')
+  @ApiOperation({ summary: 'Lister les salons automatiques (Parents, Élèves/Adultes, Profs, Staff)' })
+  listAutoChannels() {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.LIST_AUTO_CHANNELS, {});
+  }
+
+  @ApiTags('Messagerie Interne (MS-Pedagogie)')
+  @Post('messages/sync-channels')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  @ApiOperation({ summary: 'Créer et synchroniser automatiquement tous les salons d’annonces' })
+  syncAutoChannels(@Body() body: { classGroupId?: string; actorId?: string }) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.SYNC_AUTO_CHANNELS, body || {});
+  }
+
+  // ==================== RÉUNIONS, DEMANDES COURS PARTICULIERS, RDV & ÉVALUATIONS ====================
+
+  @ApiTags('Réunions & Demandes (MS-Scolarite)')
+  @Get('scolarite/meetings')
+  listMeetings(@Query('targetAudience') targetAudience?: string) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.LIST_MEETINGS, { targetAudience });
+  }
+
+  @ApiTags('Réunions & Demandes (MS-Scolarite)')
+  @Post('scolarite/meetings')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  createMeeting(@Body() body: any) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.CREATE_MEETING, body);
+  }
+
+  @ApiTags('Réunions & Demandes (MS-Scolarite)')
+  @Patch('scolarite/meetings/:id')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  updateMeeting(@Param('id') id: string, @Body() body: any) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.UPDATE_MEETING, { id, ...body });
+  }
+
+  @ApiTags('Réunions & Demandes (MS-Scolarite)')
+  @Delete('scolarite/meetings/:id')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  deleteMeeting(@Param('id') id: string, @Query('actorId') actorId?: string) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.DELETE_MEETING, { id, actorId });
+  }
+
+  @ApiTags('Réunions & Demandes (MS-Scolarite)')
+  @Get('scolarite/private-requests')
+  listPrivateRequests(
+    @Query('requesterId') requesterId?: string,
+    @Query('studentId') studentId?: string,
+    @Query('status') status?: string,
+  ) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.LIST_PRIVATE_REQUESTS, {
+      requesterId,
+      studentId,
+      status,
+    });
+  }
+
+  @ApiTags('Réunions & Demandes (MS-Scolarite)')
+  @Post('scolarite/private-requests')
+  @UseGuards(JwtRolesGuard)
+  @Roles('ETUDIANT', 'PARENT', 'ADMIN', 'DIRECTION', 'SUPER_ADMIN')
+  createPrivateRequest(@Body() body: any) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.CREATE_PRIVATE_REQUEST, body);
+  }
+
+  @ApiTags('Réunions & Demandes (MS-Scolarite)')
+  @Patch('scolarite/private-requests/:id/status')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  updatePrivateRequestStatus(@Param('id') id: string, @Body() body: any) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.UPDATE_PRIVATE_REQUEST_STATUS, {
+      id,
+      ...body,
+    });
+  }
+
+  @ApiTags('Réunions & Demandes (MS-Scolarite)')
+  @Get('scolarite/appointments')
+  listAppointments(
+    @Query('requesterId') requesterId?: string,
+    @Query('status') status?: string,
+  ) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.LIST_APPOINTMENTS, {
+      requesterId,
+      status,
+    });
+  }
+
+  @ApiTags('Réunions & Demandes (MS-Scolarite)')
+  @Post('scolarite/appointments')
+  @UseGuards(JwtRolesGuard)
+  @Roles('ETUDIANT', 'PARENT', 'PROF', 'ADMIN', 'DIRECTION', 'SUPER_ADMIN')
+  createAppointment(@Body() body: any) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.CREATE_APPOINTMENT, body);
+  }
+
+  @ApiTags('Réunions & Demandes (MS-Scolarite)')
+  @Patch('scolarite/appointments/:id/status')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN', 'VIE_SCOLAIRE')
+  updateAppointmentStatus(@Param('id') id: string, @Body() body: any) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.UPDATE_APPOINTMENT_STATUS, {
+      id,
+      ...body,
+    });
+  }
+
+  @ApiTags('Réunions & Demandes (MS-Scolarite)')
+  @Get('scolarite/evaluations')
+  listEvaluations(
+    @Query('subjectId') subjectId?: string,
+    @Query('studentId') studentId?: string,
+  ) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.LIST_EVALUATIONS, {
+      subjectId,
+      studentId,
+    });
+  }
+
+  @ApiTags('Réunions & Demandes (MS-Scolarite)')
+  @Post('scolarite/evaluations')
+  @UseGuards(JwtRolesGuard)
+  @Roles('ETUDIANT', 'PARENT', 'SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  createEvaluation(@Body() body: any) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.CREATE_EVALUATION, body);
   }
 }

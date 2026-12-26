@@ -160,6 +160,8 @@ export default function ChatClientView({
     conversationsRef.current = conversations;
   }, [conversations]);
 
+  const supervisedConvsRef = useRef<ChatConversation[]>([]);
+
   // Messages & Pagination façon Instagram
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
@@ -184,6 +186,9 @@ export default function ChatClientView({
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<"all" | "direct" | "subject_channel" | "teachers_team" | "announcement" | "supervised">("all");
   const [supervisedConvs, setSupervisedConvs] = useState<ChatConversation[]>([]);
+  useEffect(() => {
+    supervisedConvsRef.current = supervisedConvs;
+  }, [supervisedConvs]);
   const [loadingSupervised, setLoadingSupervised] = useState(false);
   const [supervisedModalOpen, setSupervisedModalOpen] = useState(false);
   const [supStudentId, setSupStudentId] = useState("");
@@ -285,7 +290,9 @@ export default function ChatClientView({
     scrollToBottom(true);
   }, [messages.length]);
 
-  const activeConversation = conversations.find((c) => c.id === activeConvId);
+  const activeConversation =
+    conversations.find((c) => c.id === activeConvId) ||
+    supervisedConvs.find((c) => c.id === activeConvId);
 
   // ---------------------------------------------------------------------------
   // Pilier 4 : Debounce de 800ms sur l'émission de l'accusé de lecture
@@ -346,14 +353,24 @@ export default function ChatClientView({
 
   // Synchronisation de la sélection initiale active avec lecture immédiate et validation
   useEffect(() => {
-    if (conversations.length === 0) return;
+    if (conversations.length === 0 && supervisedConvs.length === 0) return;
 
-    const exists = conversations.some((c) => c.id === activeConvId);
+    const exists =
+      conversations.some((c) => c.id === activeConvId) ||
+      supervisedConvs.some((c) => c.id === activeConvId);
     if (!activeConvId || !exists) {
-      const firstConv = conversations[0];
+      const firstConv =
+        categoryFilter === "supervised" && supervisedConvs.length > 0
+          ? supervisedConvs[0]
+          : conversations[0] || supervisedConvs[0];
+      if (!firstConv) return;
       setActiveConvId(firstConv.id);
 
-      if (typeof window !== "undefined" && (window.innerWidth >= 768 || mobileView === "chat")) {
+      if (
+        conversations.some((c) => c.id === firstConv.id) &&
+        typeof window !== "undefined" &&
+        (window.innerWidth >= 768 || mobileView === "chat")
+      ) {
         setConversations((prev) => {
           const updated = prev.map((c) => (c.id === firstConv.id ? { ...c, unreadCount: 0 } : c));
           const totalUnread = updated.reduce((acc, c) => acc + (c.unreadCount || 0), 0);
@@ -365,7 +382,7 @@ export default function ChatClientView({
         markConversationAsReadAction(firstConv.id).catch(() => {});
       }
     }
-  }, [conversations, activeConvId, mobileView]);
+  }, [conversations, supervisedConvs, categoryFilter, activeConvId, mobileView]);
 
   // ---------------------------------------------------------------------------
   // Sélection d'une conversation : Synchronisation instantanée
@@ -500,7 +517,9 @@ export default function ChatClientView({
 
         if (res.success && res.data) {
           setMessages((prev) => {
-            const currentConv = conversationsRef.current.find((c) => c.id === activeConvId);
+            const currentConv =
+            conversationsRef.current.find((c) => c.id === activeConvId) ||
+            supervisedConvsRef.current.find((c) => c.id === activeConvId);
             const merged = res.data.map((d) => {
               const prevMsg = prev.find((p) => p.id === d.id);
               const resolvedSender =
@@ -584,7 +603,9 @@ export default function ChatClientView({
 
       if (res.success && res.data.length > 0) {
         setMessages((prev) => {
-          const currentConv = conversationsRef.current.find((c) => c.id === activeConvId);
+          const currentConv =
+            conversationsRef.current.find((c) => c.id === activeConvId) ||
+            supervisedConvsRef.current.find((c) => c.id === activeConvId);
           const merged = res.data.map((d) => {
             const prevMsg = prev.find((p) => p.id === d.id);
             const resolvedSender =
@@ -1185,6 +1206,13 @@ export default function ChatClientView({
           (c) => !searchQuery || c.title?.toLowerCase().includes(searchQuery.toLowerCase())
         )
       : conversations.filter((c) => {
+          // Sécurité UI : un Parent ne voit jamais les salons de classe des élèves
+          if (
+            currentUser.role === "PARENT" &&
+            (c.type === "class" || c.type === "subject_channel")
+          ) {
+            return false;
+          }
           if (categoryFilter !== "all") {
             if (categoryFilter === "teachers_team") {
               if (c.channelScope !== "teachers_team" && c.type !== "teachers_team") return false;
@@ -1197,6 +1225,13 @@ export default function ChatClientView({
         });
 
   const filteredDirectory = directoryUsers.filter((u: any) => {
+    // Filtrage RBAC strict sur l'annuaire "Nouveau message"
+    if (currentUser.role === "PARENT") {
+      if (u.role === "ETUDIANT" || u.role === "PARENT") return false;
+    } else if (currentUser.role === "ETUDIANT") {
+      if (u.role === "PROF" || u.role === "ETUDIANT" || u.role === "PARENT") return false;
+    }
+
     if (directoryRoleFilter === "child_teachers") {
       if (!u.isChildTeacher) return false;
     } else if (directoryRoleFilter === "admin") {
@@ -1241,7 +1276,11 @@ export default function ChatClientView({
             Messagerie &amp; Salons
           </h1>
           <p className="text-xs sm:text-sm text-navy/80 font-bold">
-            Échangez en direct avec vos professeurs, vos collègues ou vos camarades de classe.
+            {currentUser.role === "PARENT"
+              ? "Échangez avec l'administration et les professeurs de votre enfant."
+              : currentUser.role === "ETUDIANT"
+              ? "Échangez avec l'administration et participez à vos salons de classe."
+              : "Échangez en direct avec vos professeurs, vos collègues ou l'administration."}
           </p>
         </div>
 
@@ -1653,14 +1692,26 @@ export default function ChatClientView({
                   }
 
                   if (visibleMessages.length === 0) {
+                    const isReadonlyView =
+                      activeConversation.isReadonlyForMembers ||
+                      ((activeConversation.type === "announcement" ||
+                        (activeConversation.type as string) === "parent_announcements") &&
+                        (currentUser.role === "PARENT" || currentUser.role === "ETUDIANT")) ||
+                      (activeConversation.type === "supervised" && isSupervisionStaff);
                     return (
                       <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-3">
                         <div className="w-12 h-12 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center">
                           <MessageSquare className="w-6 h-6" />
                         </div>
-                        <div className="font-bold text-navy text-sm">Démarrez la conversation !</div>
+                        <div className="font-bold text-navy text-sm">
+                          {isReadonlyView
+                            ? "Aucune annonce publiée pour le moment"
+                            : "Démarrez la conversation !"}
+                        </div>
                         <p className="text-xs text-navy/60 max-w-xs">
-                          Envoyez votre premier message ou une question ci-dessous.
+                          {isReadonlyView
+                            ? "Les communications officielles de l'école et des professeurs apparaîtront ici."
+                            : "Envoyez votre premier message ou une question ci-dessous."}
                         </p>
                       </div>
                     );
@@ -2096,7 +2147,13 @@ export default function ChatClientView({
                     </div>
                   </div>
                 </div>
-              ) : activeConversation.isReadonlyForMembers ? (
+              ) : activeConversation.isReadonlyForMembers ||
+                ((activeConversation.type === "announcement" ||
+                  (activeConversation.type as string) === "parent_announcements") &&
+                  (currentUser.role === "PARENT" || currentUser.role === "ETUDIANT")) ||
+                (currentUser.role === "PARENT" &&
+                  (activeConversation.type === "class" ||
+                    activeConversation.type === "subject_channel")) ? (
                 <div className="p-3 sm:p-4 border-t border-navy/5 bg-gradient-to-r from-amber-50/80 via-orange-50/50 to-amber-50/80 shrink-0 z-10 flex items-center justify-between gap-3 text-xs text-amber-950">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-9 h-9 rounded-2xl bg-orange text-white flex items-center justify-center text-sm font-black shrink-0 shadow-2xs">

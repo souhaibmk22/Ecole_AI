@@ -307,27 +307,23 @@ export default function ParentDashboardClientView({
 
       {/* 2. Cartes Statistiques Clés pour l'enfant actif */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Taux de présence */}
+        {/* Séances & Planning (sans taux BI interne) */}
         <div className="bg-white rounded-3xl p-5 border border-navy/5 shadow-sm space-y-2 hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-navy/60">Assiduité & Présences</span>
+            <span className="text-xs font-bold text-navy/60">Planning &amp; Présences</span>
             <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              {loadingChildData ? (
-                <Loader2 className="w-4 h-4 text-emerald-600 animate-spin" />
-              ) : (
-                <CheckCircle2 className="w-5 h-5" />
-              )}
+              <CheckCircle2 className="w-5 h-5" />
             </div>
           </div>
-          {loadingChildData ? (
-            <div className="h-8 w-24 bg-emerald-500/10 rounded-xl animate-pulse" />
-          ) : (
-            <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-black text-navy">{currentAttendanceRate}%</span>
-              <span className="text-xs text-emerald-600 font-bold">de présence</span>
-            </div>
-          )}
-          <p className="text-[10px] text-navy/40">Cours en direct suivis avec assiduité</p>
+          <div className="flex items-baseline gap-2">
+            <span className="text-xl font-black text-navy">Emploi du temps</span>
+          </div>
+          <Link
+            href="/parent/planning"
+            className="text-[11px] font-bold text-teal-dark hover:underline inline-block"
+          >
+            Voir la semaine de cours &rarr;
+          </Link>
         </div>
 
         {/* Moyenne Générale */}

@@ -1,0 +1,24 @@
+import { gatewayFetch } from "@/lib/api";
+import { getAuthToken, requireAuthRole } from "@/lib/auth/serverAuth";
+import AdminDemandesClientView from "./AdminDemandesClientView";
+
+export const dynamic = "force-dynamic";
+
+export default async function AdminDemandesPage() {
+  await requireAuthRole(["ADMIN", "DIRECTION", "SUPER_ADMIN", "VIE_SCOLAIRE"]);
+  const token = await getAuthToken();
+
+  const [requests, appointments, evaluations] = await Promise.all([
+    gatewayFetch<any[]>("/scolarite/private-requests", { token, timeoutMs: 2500 }).catch(() => []),
+    gatewayFetch<any[]>("/scolarite/appointments", { token, timeoutMs: 2500 }).catch(() => []),
+    gatewayFetch<any[]>("/scolarite/evaluations", { token, timeoutMs: 2500 }).catch(() => []),
+  ]);
+
+  return (
+    <AdminDemandesClientView
+      initialRequests={Array.isArray(requests) ? requests : []}
+      initialAppointments={Array.isArray(appointments) ? appointments : []}
+      initialEvaluations={Array.isArray(evaluations) ? evaluations : []}
+    />
+  );
+}

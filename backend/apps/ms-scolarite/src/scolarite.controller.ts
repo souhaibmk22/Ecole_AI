@@ -161,4 +161,72 @@ export class ScolariteController {
   markAllNotificationsRead(@Payload() payload: { userId: string }) {
     return this.scolariteService.markAllNotificationsRead(payload.userId);
   }
+
+  // ==================== RÉUNIONS ADMINISTRATIVES ====================
+
+  @MessagePattern(SCOLARITE_PATTERNS.LIST_MEETINGS)
+  listMeetings(@Payload() payload: { targetAudience?: string }) {
+    return this.scolariteService.listMeetings(payload?.targetAudience);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.CREATE_MEETING)
+  createMeeting(@Payload() payload: any) {
+    return this.scolariteService.createMeeting(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.UPDATE_MEETING)
+  updateMeeting(@Payload() payload: any) {
+    return this.scolariteService.updateMeeting(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.DELETE_MEETING)
+  deleteMeeting(@Payload() payload: { id: string; actorId?: string }) {
+    return this.scolariteService.deleteMeeting(payload.id, payload.actorId);
+  }
+
+  // ==================== DEMANDES DE COURS PARTICULIERS ====================
+
+  @MessagePattern(SCOLARITE_PATTERNS.LIST_PRIVATE_REQUESTS)
+  listPrivateRequests(@Payload() payload: { requesterId?: string; studentId?: string; status?: string }) {
+    return this.scolariteService.listPrivateRequests(payload || {});
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.CREATE_PRIVATE_REQUEST)
+  createPrivateRequest(@Payload() payload: any) {
+    return this.scolariteService.createPrivateRequest(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.UPDATE_PRIVATE_REQUEST_STATUS)
+  updatePrivateRequestStatus(@Payload() payload: any) {
+    return this.scolariteService.updatePrivateRequestStatus(payload);
+  }
+
+  // ==================== PRISE DE RDV ADMINISTRATION ====================
+
+  @MessagePattern(SCOLARITE_PATTERNS.LIST_APPOINTMENTS)
+  listAppointments(@Payload() payload: { requesterId?: string; status?: string }) {
+    return this.scolariteService.listAppointments(payload || {});
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.CREATE_APPOINTMENT)
+  createAppointment(@Payload() payload: any) {
+    return this.scolariteService.createAppointment(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.UPDATE_APPOINTMENT_STATUS)
+  updateAppointmentStatus(@Payload() payload: any) {
+    return this.scolariteService.updateAppointmentStatus(payload);
+  }
+
+  // ==================== ÉVALUATIONS DE COURS / ENSEIGNANTS ====================
+
+  @MessagePattern(SCOLARITE_PATTERNS.LIST_EVALUATIONS)
+  listEvaluations(@Payload() payload: { subjectId?: string; studentId?: string }) {
+    return this.scolariteService.listEvaluations(payload || {});
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.CREATE_EVALUATION)
+  createEvaluation(@Payload() payload: any) {
+    return this.scolariteService.createEvaluation(payload);
+  }
 }

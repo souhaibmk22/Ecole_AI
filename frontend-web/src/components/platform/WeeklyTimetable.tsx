@@ -40,6 +40,7 @@ interface WeeklyTimetableProps {
   onSelectClassId?: (classId: string) => void;
   selectedTeacherId?: string;
   onSelectTeacherId?: (teacherId: string) => void;
+  hideHeaderCreateButton?: boolean;
 }
 
 // Couleurs thématiques par matière (inspiré de la maquette Figma SoutienPlus)
@@ -214,6 +215,7 @@ export default function WeeklyTimetable({
   onSelectClassId,
   selectedTeacherId,
   onSelectTeacherId,
+  hideHeaderCreateButton = false,
 }: WeeklyTimetableProps) {
   const [weekOffset, setWeekOffset] = useState<number>(0);
   const [viewMode, setViewMode] = useState<"week" | "month">("week");
@@ -484,7 +486,7 @@ export default function WeeklyTimetable({
         </div>
 
         {/* Bouton d'action Admin : Ajouter un cours */}
-        {isEditable && (
+        {isEditable && !hideHeaderCreateButton && (
           <button
             type="button"
             onClick={() => handleOpenAddModal(0, 17)}

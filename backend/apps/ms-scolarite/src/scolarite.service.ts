@@ -1382,4 +1382,345 @@ export class ScolariteService {
     await this.cache?.invalidatePrefix('scolarite:availabilities:');
     return { deleted: true, id };
   }
+
+  // ==================== RÉUNIONS ADMINISTRATIVES ====================
+
+  async listMeetings(targetAudience?: string) {
+    const where: any = {};
+    if (targetAudience) where.targetAudience = targetAudience;
+    return this.prisma.adminMeeting.findMany({
+      where,
+      orderBy: { startTime: 'desc' },
+    });
+  }
+
+  async createMeeting(dto: {
+    title: string;
+    description?: string;
+    createdBy: string;
+    targetAudience?: string;
+    classGroupId?: string;
+    startTime: string;
+    endTime?: string;
+  }) {
+    if (!dto.title?.trim() || !dto.startTime) {
+      throw new RpcException({ statusCode: 400, message: 'Titre et date de réunion obligatoires.' });
+    }
+    const created = await this.prisma.adminMeeting.create({
+      data: {
+        title: dto.title.trim(),
+        description: dto.description?.trim() || null,
+        createdBy: dto.createdBy || 'system',
+        targetAudience: dto.targetAudience || 'all_parents',
+        classGroupId: dto.classGroupId || null,
+        roomName: `meeting-${randomUUID().slice(0, 8)}`,
+        startTime: new Date(dto.startTime),
+        endTime: dto.endTime ? new Date(dto.endTime) : null,
+        status: 'SCHEDULED',
+      },
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: dto.createdBy || null,
+        action: 'MEETING_CREATED',
+        targetResource: created.id,
+        details: { title: created.title, targetAudience: created.targetAudience },
+      },
+    });
+    return created;
+  }
+
+  async updateMeeting(dto: {
+    id: string;
+    title?: string;
+    description?: string;
+    targetAudience?: string;
+    classGroupId?: string;
+    startTime?: string;
+    endTime?: string;
+    status?: string;
+    replayUrl?: string | null;
+    isReplayPublic?: boolean;
+    actorId?: string;
+  }) {
+    const existing = await this.prisma.adminMeeting.findUnique({ where: { id: dto.id } });
+    if (!existing) {
+      throw new RpcException({ statusCode: 404, message: 'Réunion introuvable.' });
+    }
+    return this.prisma.adminMeeting.update({
+      where: { id: dto.id },
+      data: {
+        title: dto.title?.trim() ?? existing.title,
+        description: dto.description !== undefined ? dto.description?.trim() || null : existing.description,
+        targetAudience: dto.targetAudience ?? existing.targetAudience,
+        classGroupId: dto.classGroupId !== undefined ? dto.classGroupId || null : existing.classGroupId,
+        startTime: dto.startTime ? new Date(dto.startTime) : existing.startTime,
+        endTime: dto.endTime !== undefined ? (dto.endTime ? new Date(dto.endTime) : null) : existing.endTime,
+        status: dto.status ? dto.status.toUpperCase() : existing.status,
+        replayUrl: dto.replayUrl !== undefined ? dto.replayUrl || null : existing.replayUrl,
+        isReplayPublic: dto.isReplayPublic !== undefined ? Boolean(dto.isReplayPublic) : existing.isReplayPublic,
+      },
+    });
+  }
+
+  async deleteMeeting(id: string, actorId?: string) {
+    const existing = await this.prisma.adminMeeting.findUnique({ where: { id } });
+    if (!existing) {
+      throw new RpcException({ statusCode: 404, message: 'Réunion introuvable.' });
+    }
+    await this.prisma.adminMeeting.delete({ where: { id } });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: actorId || null,
+        action: 'MEETING_DELETED',
+        targetResource: id,
+        details: { title: existing.title },
+      },
+    });
+    return { deleted: true, id };
+  }
+
+  // ==================== DEMANDES DE COURS PARTICULIERS ====================
+
+  async listPrivateRequests(filters: { requesterId?: string; studentId?: string; status?: string }) {
+    const where: any = {};
+    if (filters.requesterId) where.requesterId = filters.requesterId;
+    if (filters.studentId) where.studentId = filters.studentId;
+    if (filters.status && filters.status !== 'ALL') where.status = filters.status;
+    const items = await this.prisma.privateCourseRequest.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+    });
+    const userIds = Array.from(
+      new Set(items.flatMap((i) => [i.requesterId, i.studentId, i.teacherId]).filter(Boolean) as string[]),
+    );
+    const profiles =
+      userIds.length > 0
+        ? await this.prisma.profile.findMany({
+            where: { id: { in: userIds } },
+            select: { id: true, firstName: true, lastName: true, role: true, pseudo: true },
+          })
+        : [];
+    const byId = new Map(profiles.map((p) => [p.id, p]));
+    return items.map((i) => ({
+      ...i,
+      requester: byId.get(i.requesterId) || null,
+      student: byId.get(i.studentId) || null,
+      teacher: i.teacherId ? byId.get(i.teacherId) || null : null,
+    }));
+  }
+
+  async createPrivateRequest(dto: {
+    requesterId: string;
+    studentId?: string;
+    subjectName: string;
+    teacherId?: string;
+    objective: string;
+    preferredDate: string;
+    hoursCount?: number;
+    notes?: string;
+  }) {
+    if (!dto.requesterId || !dto.subjectName?.trim() || !dto.objective?.trim() || !dto.preferredDate?.trim()) {
+      throw new RpcException({ statusCode: 400, message: 'Matière, objectif et créneau souhaité obligatoires.' });
+    }
+    const created = await this.prisma.privateCourseRequest.create({
+      data: {
+        requesterId: dto.requesterId,
+        studentId: dto.studentId || dto.requesterId,
+        subjectName: dto.subjectName.trim(),
+        teacherId: dto.teacherId || null,
+        objective: dto.objective.trim(),
+        preferredDate: dto.preferredDate.trim(),
+        hoursCount: Math.max(1, Number(dto.hoursCount) || 2),
+        notes: dto.notes?.trim() || null,
+        status: 'EN_ATTENTE',
+      },
+    });
+    const admins = await this.prisma.profile.findMany({
+      where: { role: { in: [UserRole.ADMIN, UserRole.DIRECTION, UserRole.SUPER_ADMIN] } },
+      select: { id: true },
+    });
+    if (admins.length > 0) {
+      await this.prisma.notification.createMany({
+        data: admins.map((a) => ({
+          userId: a.id,
+          type: 'alert',
+          title: 'Nouvelle demande de cours particulier',
+          message: `${created.subjectName} (${created.hoursCount}h) — ${created.preferredDate}`,
+          linkUrl: '/admin/demandes',
+        })),
+      });
+    }
+    return created;
+  }
+
+  async updatePrivateRequestStatus(dto: {
+    id: string;
+    status: 'EN_ATTENTE' | 'ACCEPTEE' | 'REFUSEE';
+    adminNote?: string;
+    actorId?: string;
+  }) {
+    const existing = await this.prisma.privateCourseRequest.findUnique({ where: { id: dto.id } });
+    if (!existing) {
+      throw new RpcException({ statusCode: 404, message: 'Demande introuvable.' });
+    }
+    const updated = await this.prisma.privateCourseRequest.update({
+      where: { id: dto.id },
+      data: {
+        status: dto.status,
+        adminNote: dto.adminNote !== undefined ? dto.adminNote?.trim() || null : existing.adminNote,
+      },
+    });
+    await this.prisma.notification.create({
+      data: {
+        userId: existing.requesterId,
+        type: 'announcement',
+        title: `Demande de cours particulier : ${dto.status}`,
+        message: `${existing.subjectName}${dto.adminNote ? ` — ${dto.adminNote}` : ''}`,
+        linkUrl: '/demandes',
+      },
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: dto.actorId || null,
+        action: 'PRIVATE_REQUEST_UPDATED',
+        targetResource: dto.id,
+        details: { status: dto.status, subjectName: existing.subjectName },
+      },
+    });
+    return updated;
+  }
+
+  // ==================== PRISE DE RDV ADMINISTRATION ====================
+
+  async listAppointments(filters: { requesterId?: string; status?: string }) {
+    const where: any = {};
+    if (filters.requesterId) where.requesterId = filters.requesterId;
+    if (filters.status && filters.status !== 'ALL') where.status = filters.status;
+    const items = await this.prisma.appointment.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+    });
+    const userIds = Array.from(new Set(items.map((i) => i.requesterId)));
+    const profiles =
+      userIds.length > 0
+        ? await this.prisma.profile.findMany({
+            where: { id: { in: userIds } },
+            select: { id: true, firstName: true, lastName: true, role: true, pseudo: true },
+          })
+        : [];
+    const byId = new Map(profiles.map((p) => [p.id, p]));
+    return items.map((i) => ({ ...i, requester: byId.get(i.requesterId) || null }));
+  }
+
+  async createAppointment(dto: {
+    requesterId: string;
+    subject: string;
+    message?: string;
+    preferredDate: string;
+  }) {
+    if (!dto.requesterId || !dto.subject?.trim() || !dto.preferredDate?.trim()) {
+      throw new RpcException({ statusCode: 400, message: 'Objet et date souhaitée obligatoires.' });
+    }
+    const created = await this.prisma.appointment.create({
+      data: {
+        requesterId: dto.requesterId,
+        subject: dto.subject.trim(),
+        message: dto.message?.trim() || null,
+        preferredDate: dto.preferredDate.trim(),
+        status: 'EN_ATTENTE',
+      },
+    });
+    const admins = await this.prisma.profile.findMany({
+      where: { role: { in: [UserRole.ADMIN, UserRole.DIRECTION, UserRole.SUPER_ADMIN] } },
+      select: { id: true },
+    });
+    if (admins.length > 0) {
+      await this.prisma.notification.createMany({
+        data: admins.map((a) => ({
+          userId: a.id,
+          type: 'alert',
+          title: 'Nouvelle demande de RDV',
+          message: `${created.subject} — souhaité : ${created.preferredDate}`,
+          linkUrl: '/admin/demandes',
+        })),
+      });
+    }
+    return created;
+  }
+
+  async updateAppointmentStatus(dto: {
+    id: string;
+    status: 'EN_ATTENTE' | 'CONFIRME' | 'ANNULE';
+    confirmedSlot?: string;
+    adminNote?: string;
+    actorId?: string;
+  }) {
+    const existing = await this.prisma.appointment.findUnique({ where: { id: dto.id } });
+    if (!existing) {
+      throw new RpcException({ statusCode: 404, message: 'RDV introuvable.' });
+    }
+    const updated = await this.prisma.appointment.update({
+      where: { id: dto.id },
+      data: {
+        status: dto.status,
+        confirmedSlot: dto.confirmedSlot !== undefined ? dto.confirmedSlot?.trim() || null : existing.confirmedSlot,
+        adminNote: dto.adminNote !== undefined ? dto.adminNote?.trim() || null : existing.adminNote,
+      },
+    });
+    await this.prisma.notification.create({
+      data: {
+        userId: existing.requesterId,
+        type: 'announcement',
+        title: `Rendez-vous administration : ${dto.status}`,
+        message: `${existing.subject}${dto.confirmedSlot ? ` — Créneau : ${dto.confirmedSlot}` : ''}`,
+        linkUrl: '/demandes',
+      },
+    });
+    return updated;
+  }
+
+  // ==================== ÉVALUATIONS DE COURS / ENSEIGNANTS ====================
+
+  async listEvaluations(filters: { subjectId?: string; studentId?: string }) {
+    const where: any = {};
+    if (filters.subjectId) where.subjectId = filters.subjectId;
+    if (filters.studentId) where.studentId = filters.studentId;
+    return this.prisma.courseEvaluation.findMany({
+      where,
+      include: {
+        subject: { select: { id: true, name: true, levelCode: true } },
+        student: { select: { id: true, firstName: true, lastName: true, pseudo: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async createEvaluation(dto: {
+    subjectId: string;
+    studentId: string;
+    rating: number;
+    comment?: string;
+  }) {
+    const rating = Math.min(5, Math.max(1, Math.round(Number(dto.rating) || 0)));
+    if (!dto.subjectId || !dto.studentId || rating < 1) {
+      throw new RpcException({ statusCode: 400, message: 'Matière, élève et note (1 à 5) obligatoires.' });
+    }
+    return this.prisma.courseEvaluation.upsert({
+      where: {
+        subjectId_studentId: { subjectId: dto.subjectId, studentId: dto.studentId },
+      },
+      update: { rating, comment: dto.comment?.trim() || null },
+      create: {
+        subjectId: dto.subjectId,
+        studentId: dto.studentId,
+        rating,
+        comment: dto.comment?.trim() || null,
+      },
+      include: {
+        subject: { select: { id: true, name: true, levelCode: true } },
+        student: { select: { id: true, firstName: true, lastName: true, pseudo: true } },
+      },
+    });
+  }
 }

@@ -20,14 +20,19 @@ export default async function AdminPlanningPage() {
   let classes: ClassItem[] = [];
   let allSubjects: SubjectItem[] = [];
   let allTeachers: Profile[] = [];
+  let availabilities: any[] = [];
 
   try {
-    const [rawSessions, rawClasses, rawSubjects, rawTeachers] = await Promise.all([
+    const [rawSessions, rawClasses, rawSubjects, rawTeachers, rawAvailabilities] = await Promise.all([
       gatewayFetch<any[]>("/scolarite/sessions", { token }),
       gatewayFetch<any[]>("/scolarite/classes", { token }),
       gatewayFetch<any[]>("/catalogue/subjects", { token }),
       gatewayFetch<Profile[]>("/users?role=PROF", { token }),
+      gatewayFetch<any[]>("/scolarite/availabilities", { token }).catch(() => []),
     ]);
+    if (Array.isArray(rawAvailabilities)) {
+      availabilities = rawAvailabilities;
+    }
 
     if (Array.isArray(rawClasses) && rawClasses.length > 0) {
       classes = rawClasses.map((c) => ({
@@ -92,6 +97,7 @@ export default async function AdminPlanningPage() {
       }
       initialSessions={sessions.length > 0 ? sessions : getMockLiveSessions()}
       initialMeetings={effectiveMeetings}
+      initialAvailabilities={availabilities}
       classes={classes.length > 0 ? classes : MOCK_CLASSES_LIST}
       allSubjects={allSubjects.length > 0 ? allSubjects : MOCK_ALL_SUBJECTS_LIST}
       allTeachers={allTeachers.length > 0 ? allTeachers : MOCK_TEACHERS_LIST}

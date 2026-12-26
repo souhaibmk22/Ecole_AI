@@ -77,6 +77,22 @@ export const SCOLARITE_PATTERNS = {
   LIST_NOTIFICATIONS: { cmd: 'scolarite.list_notifications' },
   MARK_NOTIFICATION_READ: { cmd: 'scolarite.mark_notification_read' },
   MARK_ALL_NOTIFICATIONS_READ: { cmd: 'scolarite.mark_all_notifications_read' },
+  // Réunions administratives
+  LIST_MEETINGS: { cmd: 'scolarite.list_meetings' },
+  CREATE_MEETING: { cmd: 'scolarite.create_meeting' },
+  UPDATE_MEETING: { cmd: 'scolarite.update_meeting' },
+  DELETE_MEETING: { cmd: 'scolarite.delete_meeting' },
+  // Demandes de cours particuliers
+  LIST_PRIVATE_REQUESTS: { cmd: 'scolarite.list_private_requests' },
+  CREATE_PRIVATE_REQUEST: { cmd: 'scolarite.create_private_request' },
+  UPDATE_PRIVATE_REQUEST_STATUS: { cmd: 'scolarite.update_private_request_status' },
+  // Prise de RDV Administration
+  LIST_APPOINTMENTS: { cmd: 'scolarite.list_appointments' },
+  CREATE_APPOINTMENT: { cmd: 'scolarite.create_appointment' },
+  UPDATE_APPOINTMENT_STATUS: { cmd: 'scolarite.update_appointment_status' },
+  // Évaluations de cours & enseignants
+  LIST_EVALUATIONS: { cmd: 'scolarite.list_evaluations' },
+  CREATE_EVALUATION: { cmd: 'scolarite.create_evaluation' },
 } as const;
 
 export const PEDAGOGIE_PATTERNS = {
@@ -107,4 +123,6 @@ export const PEDAGOGIE_PATTERNS = {
   SEND_MESSAGE: { cmd: 'pedagogie.send_message' },
   MARK_CONVERSATION_READ: { cmd: 'pedagogie.mark_conversation_read' },
   GET_UNREAD_COUNT: { cmd: 'pedagogie.get_unread_count' },
+  SYNC_AUTO_CHANNELS: { cmd: 'pedagogie.sync_auto_channels' },
+  LIST_AUTO_CHANNELS: { cmd: 'pedagogie.list_auto_channels' },
 } as const;
