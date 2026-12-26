@@ -12,6 +12,7 @@ import {
   Query,
   Res,
   UploadedFile,
+  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -28,6 +29,7 @@ import {
   SCOLARITE_PATTERNS,
 } from '@app/common';
 import { MinioStorageService } from './minio.service';
+import { JwtRolesGuard, Roles } from './rbac.guard';
 
 @Controller()
 export class GatewayController {
@@ -127,14 +129,15 @@ export class GatewayController {
 
   @ApiTags('Auth & Utilisateurs (MS-Auth)')
   @Patch('users/:id/status')
-  @ApiOperation({ summary: 'Activer ou suspendre un compte utilisateur (Direction / Admin / Vie Scolaire)' })
+  @ApiOperation({ summary: 'Activer ou suspendre/désactiver un compte utilisateur avec motif' })
   setUserActive(
     @Param('id') id: string,
-    @Body() body: { isActive: boolean; actorId?: string },
+    @Body() body: { isActive: boolean; reason?: string; actorId?: string },
   ) {
     return this.sendRpc(this.authClient, AUTH_PATTERNS.SET_USER_ACTIVE, {
       userId: id,
       isActive: body.isActive,
+      reason: body.reason,
       actorId: body.actorId,
     });
   }
@@ -164,6 +167,22 @@ export class GatewayController {
   @ApiOperation({ summary: 'Modifier le mot de passe avec vérification de l’ancien mot de passe' })
   changePassword(@Body() body: { userId: string; currentPassword: string; newPassword: string }) {
     return this.sendRpc(this.authClient, AUTH_PATTERNS.CHANGE_PASSWORD, body);
+  }
+
+  @ApiTags('Auth & Utilisateurs (MS-Auth)')
+  @Post('users/:id/reset-password')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  @ApiOperation({ summary: 'Réinitialiser le mot de passe d’un utilisateur (Admin / Direction)' })
+  adminResetPassword(
+    @Param('id') id: string,
+    @Body() body: { newPassword: string; actorId?: string },
+  ) {
+    return this.sendRpc(this.authClient, AUTH_PATTERNS.ADMIN_RESET_PASSWORD, {
+      userId: id,
+      newPassword: body.newPassword,
+      actorId: body.actorId,
+    });
   }
 
   // ==================== MS-CATALOGUE (E05, E13, E24) ====================
@@ -211,6 +230,8 @@ export class GatewayController {
 
   @ApiTags('Catalogue Algérien en DA (MS-Catalogue)')
   @Post('catalogue/offers')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
   @ApiOperation({ summary: 'Créer une nouvelle offre au catalogue (en DA)' })
   createOffer(@Body() body: any) {
     return this.sendRpc(this.catalogueClient, CATALOGUE_PATTERNS.CREATE_OFFER, body);
@@ -218,6 +239,8 @@ export class GatewayController {
 
   @ApiTags('Catalogue Algérien en DA (MS-Catalogue)')
   @Patch('catalogue/offers/:id')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
   @ApiOperation({ summary: 'Modifier une offre du catalogue (Direction / Admin)' })
   updateOffer(@Param('id') id: string, @Body() body: any) {
     return this.sendRpc(this.catalogueClient, CATALOGUE_PATTERNS.UPDATE_OFFER, { id, ...body });
@@ -225,6 +248,8 @@ export class GatewayController {
 
   @ApiTags('Catalogue Algérien en DA (MS-Catalogue)')
   @Delete('catalogue/offers/:id')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
   @ApiOperation({ summary: 'Supprimer ou archiver une offre du catalogue (Direction / Admin)' })
   deleteOffer(@Param('id') id: string) {
     return this.sendRpc(this.catalogueClient, CATALOGUE_PATTERNS.DELETE_OFFER, { id });
@@ -277,6 +302,8 @@ export class GatewayController {
 
   @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
   @Post('payments/:scheduleId/pay')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN', 'PARENT')
   @ApiOperation({ summary: 'Enregistrer le paiement d’une échéance (Guichet / Virement / Carte)' })
   recordPayment(@Param('scheduleId') scheduleId: string, @Body() body: any) {
     return this.sendRpc(this.inscriptionClient, INSCRIPTION_PATTERNS.RECORD_PAYMENT, {
@@ -288,6 +315,8 @@ export class GatewayController {
 
   @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
   @Patch('payments/:scheduleId/status')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
   @ApiOperation({ summary: 'Marquer une échéance comme PAYE, EN_ATTENTE ou EN_RETARD (Admin)' })
   updatePaymentStatus(@Param('scheduleId') scheduleId: string, @Body() body: any) {
     return this.sendRpc(this.inscriptionClient, INSCRIPTION_PATTERNS.UPDATE_PAYMENT_STATUS, {
@@ -300,6 +329,8 @@ export class GatewayController {
 
   @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
   @Patch('enrollments/:id/access-status')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
   @ApiOperation({ summary: 'Mettre à jour la matrice des 4 statuts (Agent Administratif)' })
   updateAccessStatus(@Param('id') id: string, @Body() body: any) {
     return this.sendRpc(this.inscriptionClient, INSCRIPTION_PATTERNS.UPDATE_ACCESS_STATUS, {
@@ -550,6 +581,8 @@ export class GatewayController {
 
   @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
   @Get('scolarite/audit-logs')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION')
   listAuditLogs(@Query('limit') limit?: string) {
     return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.LIST_AUDIT_LOGS, {
       limit: limit ? Number(limit) : 50,
@@ -604,7 +637,9 @@ export class GatewayController {
 
   @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
   @Get('finances/summary')
-  @ApiOperation({ summary: 'Bilan financier agrégé en DA (recettes mensuelles, retards paginés, modes)' })
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION')
+  @ApiOperation({ summary: 'Bilan financier agrégé en DA (Direction uniquement)' })
   getFinancesSummary(
     @Query('overduePage') overduePage?: string,
     @Query('overdueLimit') overdueLimit?: string,

@@ -32,6 +32,11 @@ export class AuthController {
     return this.authService.changePassword(payload);
   }
 
+  @MessagePattern(AUTH_PATTERNS.ADMIN_RESET_PASSWORD)
+  adminResetPassword(@Payload() payload: { userId: string; newPassword: string; actorId?: string }) {
+    return this.authService.adminResetPassword(payload);
+  }
+
   @MessagePattern(AUTH_PATTERNS.LIST_USERS)
   listUsers(@Payload() payload: { role?: string }) {
     return this.authService.listUsers(payload?.role);
@@ -67,7 +72,9 @@ export class AuthController {
   }
 
   @MessagePattern(AUTH_PATTERNS.SET_USER_ACTIVE)
-  setUserActive(@Payload() payload: { userId: string; isActive: boolean; actorId?: string }) {
+  setUserActive(
+    @Payload() payload: { userId: string; isActive: boolean; reason?: string; actorId?: string },
+  ) {
     return this.authService.setUserActive(payload);
   }
 }

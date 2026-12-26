@@ -73,25 +73,26 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
     if (isDirectionRole(role)) {
       return [
         {
-          sectionTitle: "Gouvernance & Sécurité",
+          sectionTitle: "Gouvernance & Finances",
           items: [
-            { label: "Vue Sécurité & Globale", href: "/super-admin", icon: LayoutDashboard },
-            { label: "Journal d'Audit & Sécurité", href: "/super-admin/audit", icon: ShieldAlert },
+            { label: "Vue Globale", href: "/super-admin", icon: LayoutDashboard },
+            { label: "Bilan Financier (DA)", href: "/super-admin/finances", icon: Wallet },
+            { label: "Journal d'Audit", href: "/super-admin/audit", icon: ShieldAlert },
           ],
         },
         {
           sectionTitle: "Caisse & Offres (DA)",
           items: [
-            { label: "Caisse & Finances", href: "/admin/caisse", icon: Wallet },
+            { label: "Caisse & F02.6", href: "/admin/caisse", icon: CreditCard },
             { label: "Gestion des Offres", href: "/admin/catalogue", icon: Tag },
           ],
         },
         {
           sectionTitle: "Gestion Scolaire & Directs",
           items: [
-            { label: "Gestion Utilisateurs", href: "/admin/utilisateurs", icon: Users },
+            { label: "Utilisateurs", href: "/admin/utilisateurs", icon: Users },
             { label: "Classes & Matières", href: "/admin/classes", icon: GraduationCap },
-            { label: "Planning & Directs Globaux", href: "/admin/planning", icon: Calendar },
+            { label: "Planning & Directs", href: "/admin/planning", icon: Calendar },
             { label: "Présences & Émargements", href: "/admin/presences", icon: Award },
           ],
         },
@@ -100,27 +101,40 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
           items: [
             { label: "Devoirs & Évaluations", href: "/admin/devoirs", icon: FileCheck },
             { label: "Supports & Cours", href: "/admin/cours", icon: BookOpen },
-            { label: "Messagerie & Échanges", href: "/admin/messages", icon: MessageSquare },
+            { label: "Messagerie & Mineurs", href: "/admin/messages", icon: MessageSquare },
           ],
         },
       ];
     }
-    if (role === "ADMIN" || role === "VIE_SCOLAIRE") {
+    if (role === "VIE_SCOLAIRE") {
       return [
         {
-          sectionTitle: "Pilotage Établissement",
+          sectionTitle: "Vie Scolaire",
+          items: [
+            { label: "Présences & Appel", href: "/admin/presences", icon: Award },
+            { label: "Planning & EDT", href: "/admin/planning", icon: Calendar },
+            { label: "Utilisateurs & Liens", href: "/admin/utilisateurs", icon: Users },
+            { label: "Messagerie & Mineurs", href: "/admin/messages", icon: MessageSquare },
+          ],
+        },
+      ];
+    }
+    if (role === "ADMIN") {
+      return [
+        {
+          sectionTitle: "Administration",
           items: [
             { label: "Tableau de bord", href: "/admin", icon: LayoutDashboard },
-            { label: "Caisse & Finances", href: "/admin/caisse", icon: Wallet },
+            { label: "Caisse & F02.6", href: "/admin/caisse", icon: CreditCard },
             { label: "Gestion des Offres", href: "/admin/catalogue", icon: Tag },
           ],
         },
         {
           sectionTitle: "Gestion Scolaire & Directs",
           items: [
-            { label: "Gestion Utilisateurs", href: "/admin/utilisateurs", icon: Users },
+            { label: "Utilisateurs", href: "/admin/utilisateurs", icon: Users },
             { label: "Classes & Matières", href: "/admin/classes", icon: GraduationCap },
-            { label: "Planning & Directs Globaux", href: "/admin/planning", icon: Calendar },
+            { label: "Planning & Directs", href: "/admin/planning", icon: Calendar },
             { label: "Présences & Émargements", href: "/admin/presences", icon: Award },
           ],
         },
@@ -129,7 +143,7 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
           items: [
             { label: "Devoirs & Évaluations", href: "/admin/devoirs", icon: FileCheck },
             { label: "Supports & Cours", href: "/admin/cours", icon: BookOpen },
-            { label: "Messagerie & Échanges", href: "/admin/messages", icon: MessageSquare },
+            { label: "Messagerie & Mineurs", href: "/admin/messages", icon: MessageSquare },
           ],
         },
       ];

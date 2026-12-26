@@ -58,6 +58,14 @@ export default function MobileBottomNav({ role }: MobileBottomNavProps) {
 
   // Définition des 5 onglets principaux par rôle
   const getNavItems = () => {
+    if (role === "VIE_SCOLAIRE") {
+      return [
+        { label: "Présences", href: "/admin/presences", icon: Award },
+        { label: "Planning", href: "/admin/planning", icon: Calendar },
+        { label: "Membres", href: "/admin/utilisateurs", icon: Users },
+        { label: "Messages", href: "/admin/messages", icon: MessageSquare, isChat: true },
+      ];
+    }
     if (isAdminOrDirectionRole(role)) {
       return [
         { label: "Accueil", href: isDirectionRole(role) ? "/super-admin" : "/admin", icon: LayoutDashboard },

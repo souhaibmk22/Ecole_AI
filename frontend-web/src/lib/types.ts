@@ -11,7 +11,7 @@ export const ROLE_HOME: Record<Role, string> = {
   SUPER_ADMIN: '/super-admin',
   DIRECTION: '/super-admin',
   ADMIN: '/admin',
-  VIE_SCOLAIRE: '/admin',
+  VIE_SCOLAIRE: '/admin/presences',
   PROF: '/prof',
   ETUDIANT: '/etudiant',
   PARENT: '/parent',

@@ -1,7 +1,7 @@
 import ProfDevoirsClientView from "../../prof/devoirs/ProfDevoirsClientView";
 import { fetchTeacherAssignmentsAction } from "../../prof/devoirs/actions";
 import { Profile, SubjectItem, isAdminOrDirectionRole } from "@/lib/types";
-import { getAuthToken, getCurrentUserProfile } from "@/lib/auth/serverAuth";
+import { getAuthToken, requireAuthRole } from "@/lib/auth/serverAuth";
 import { gatewayFetch } from "@/lib/api";
 import {
   MOCK_USERS,
@@ -17,11 +17,8 @@ export const metadata = {
 };
 
 export default async function AdminDevoirsPage() {
-  const profile = (await getCurrentUserProfile()) || MOCK_USERS.ADMIN;
-  const activeProfile: Profile =
-    isAdminOrDirectionRole(profile.role)
-      ? (profile as Profile)
-      : (MOCK_USERS.ADMIN as Profile);
+  const { profile } = await requireAuthRole(["ADMIN", "DIRECTION", "SUPER_ADMIN"]);
+  const activeProfile: Profile = profile as Profile;
   const token = await getAuthToken();
 
   let allClasses = MOCK_CLASSES_LIST;

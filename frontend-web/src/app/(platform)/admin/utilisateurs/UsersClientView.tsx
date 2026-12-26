@@ -58,6 +58,7 @@ import {
   updateUserProfileAdminAction,
   fetchStudentAttendanceCursorAction,
   fetchStudentGradesCursorAction,
+  toggleUserActiveAction,
 } from "./actions";
 import { generateSchoolEmail } from "@/lib/schoolEmail";
 import ReplayPlayer from "@/components/platform/ReplayPlayer";
@@ -237,6 +238,10 @@ export default function UsersClientView({
 
   // Modale de suppression
   const [deletingUser, setDeletingUser] = useState<Profile | null>(null);
+  const [suspendingUser, setSuspendingUser] = useState<Profile | null>(null);
+  const [suspendReason, setSuspendReason] = useState("Impayé / Non-paiement");
+  const [suspendNote, setSuspendNote] = useState("");
+  const [togglingSuspendId, setTogglingSuspendId] = useState<string | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
   // Fiche Individuelle de Détails, Modification & Présences
@@ -925,14 +930,15 @@ export default function UsersClientView({
               <tr className="bg-blue-vlight/60 border-b border-navy/5 text-[11px] font-black uppercase tracking-wider text-navy/50">
                 <th className="py-4 px-6">Utilisateur</th>
                 <th className="py-4 px-6">Rôle</th>
+                <th className="py-4 px-6">Statut</th>
                 <th className="py-4 px-6">Date de création</th>
-                <th className="py-4 px-6 text-right">Actions &amp; Détails</th>
+                <th className="py-4 px-6 text-right">Dossier</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-navy/5 text-sm font-medium text-navy">
               {filteredProfiles.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-12 text-center text-navy/40 text-sm">
+                  <td colSpan={5} className="py-12 text-center text-navy/40 text-sm">
                     Aucun utilisateur trouvé.
                   </td>
                 </tr>
@@ -949,7 +955,8 @@ export default function UsersClientView({
                   return (
                     <tr
                       key={p.id}
-                      className="hover:bg-blue-vlight/30 transition-colors"
+                      onClick={() => router.push(`/admin/utilisateurs/${p.id}`)}
+                      className="hover:bg-blue-vlight/40 transition-colors cursor-pointer"
                     >
                       <td className="py-4 px-6">
                         <div className="flex items-center gap-3">
@@ -984,6 +991,22 @@ export default function UsersClientView({
                           {ROLE_LABEL[p.role]}
                         </span>
                       </td>
+                      <td className="py-4 px-6">
+                        <span
+                          className={`inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider px-3 py-1 rounded-full border ${
+                            p.isActive !== false
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-red-50 text-red-700 border-red-200"
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              p.isActive !== false ? "bg-emerald-500" : "bg-red-500"
+                            }`}
+                          />
+                          {p.isActive !== false ? "Actif" : "Suspendu"}
+                        </span>
+                      </td>
                       <td className="py-4 px-6 text-xs text-navy/50">
                         {new Date(p.createdAt).toLocaleDateString("fr-FR", {
                           day: "numeric",
@@ -991,38 +1014,16 @@ export default function UsersClientView({
                           year: "numeric",
                         })}
                       </td>
-                      <td className="py-4 px-6 text-right">
+                      <td className="py-4 px-6 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-2">
-                          {/* BOUTON VOIR LE PROFIL & LES PRÉSENCES */}
                           <button
-                            onClick={() => handleViewUserDetails(p)}
-                            title="Consulter le dossier, les classes et les présences"
+                            onClick={() => router.push(`/admin/utilisateurs/${p.id}`)}
+                            title="Ouvrir la fiche complète (profil, mot de passe, présences, notes)"
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-turquoise/10 hover:bg-turquoise/20 text-teal-dark font-bold text-xs transition-colors cursor-pointer border border-turquoise/20"
                           >
                             <Eye className="w-3.5 h-3.5 text-teal-dark" />
-                            <span className="hidden sm:inline">Dossier &amp; Présences</span>
+                            <span className="hidden sm:inline">Dossier</span>
                           </button>
-
-                          <button
-                            onClick={() => {
-                              setResettingUser(p);
-                              setResetResult(null);
-                            }}
-                            title="Réinitialiser le mot de passe"
-                            className="p-2 rounded-xl text-navy/60 hover:text-orange hover:bg-orange/10 transition-colors cursor-pointer"
-                          >
-                            <RotateCw className="w-4 h-4" />
-                          </button>
-
-                          {!isSelf && (
-                            <button
-                              onClick={() => setDeletingUser(p)}
-                              title="Supprimer l'utilisateur"
-                              className="p-2 rounded-xl text-navy/60 hover:text-red-500 hover:bg-red-50 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
                         </div>
                       </td>
                     </tr>
@@ -1043,6 +1044,80 @@ export default function UsersClientView({
           itemName="utilisateurs"
         />
       </div>
+
+      {/* MODALE : Suspension / Désactivation avec motif */}
+      {suspendingUser && (
+        <div className="fixed inset-0 md:left-72 z-50 bg-navy/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-amber-200 space-y-4">
+            <div className="space-y-1">
+              <h3 className="text-lg font-black text-navy">Suspendre / Désactiver le compte</h3>
+              <p className="text-xs text-navy/60">
+                Motif de désactivation pour{" "}
+                <strong>
+                  {`${suspendingUser.firstName || ""} ${suspendingUser.lastName || ""}`.trim()}
+                </strong>{" "}
+                :
+              </p>
+            </div>
+            <div className="space-y-3">
+              <select
+                value={suspendReason}
+                onChange={(e) => setSuspendReason(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-navy/15 rounded-xl text-xs font-bold text-navy"
+              >
+                <option value="Impayé / Non-paiement">Impayé / Non-paiement</option>
+                <option value="Dossier administratif incomplet">Dossier administratif incomplet</option>
+                <option value="Sanction disciplinaire">Sanction disciplinaire</option>
+                <option value="Départ / Fin d'inscription">Départ / Fin d&apos;inscription</option>
+                <option value="Demande de l'élève / parent">Demande de l&apos;élève / parent</option>
+                <option value="Autre motif">Autre motif</option>
+              </select>
+              <textarea
+                rows={2}
+                value={suspendNote}
+                onChange={(e) => setSuspendNote(e.target.value)}
+                placeholder="Note complémentaire (optionnel)..."
+                className="w-full px-3.5 py-2 bg-slate-50 border border-navy/15 rounded-xl text-xs text-navy outline-none focus:border-amber-400"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setSuspendingUser(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-navy/60 hover:bg-navy/5 cursor-pointer"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={togglingSuspendId === suspendingUser.id}
+                onClick={async () => {
+                  const fullReason = suspendNote.trim()
+                    ? `${suspendReason} — ${suspendNote.trim()}`
+                    : suspendReason;
+                  setTogglingSuspendId(suspendingUser.id);
+                  const res = await toggleUserActiveAction(suspendingUser.id, false, fullReason);
+                  setTogglingSuspendId(null);
+                  if (res.success) {
+                    setProfiles((prev) =>
+                      prev.map((u) =>
+                        u.id === suspendingUser.id ? { ...u, isActive: false } : u
+                      )
+                    );
+                    setSuspendingUser(null);
+                    setSuspendNote("");
+                  } else {
+                    alert(res.error || "Impossible de suspendre ce compte.");
+                  }
+                }}
+                className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+              >
+                {togglingSuspendId === suspendingUser.id ? "Suspension..." : "Confirmer"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODALE 1 : Création d'Utilisateur */}
       {createModalOpen && (

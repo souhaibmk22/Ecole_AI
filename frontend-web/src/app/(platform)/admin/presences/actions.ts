@@ -6,6 +6,8 @@ import { getAuthToken, getCurrentUserProfile } from "@/lib/auth/serverAuth";
 
 export async function fetchPaginatedAttendanceAction(params: {
   target: "STUDENTS" | "TEACHERS";
+  studentId?: string;
+  teacherId?: string;
   classGroupId?: string;
   subjectId?: string;
   status?: string;
@@ -20,6 +22,8 @@ export async function fetchPaginatedAttendanceAction(params: {
       page: String(params.page || 1),
       limit: String(params.limit || 12),
     });
+    if (params.studentId) qs.set("studentId", params.studentId);
+    if (params.teacherId) qs.set("teacherId", params.teacherId);
     if (params.classGroupId && params.classGroupId !== "ALL") qs.set("classGroupId", params.classGroupId);
     if (params.subjectId && params.subjectId !== "ALL") qs.set("subjectId", params.subjectId);
     if (params.status && params.status !== "ALL") qs.set("status", params.status);

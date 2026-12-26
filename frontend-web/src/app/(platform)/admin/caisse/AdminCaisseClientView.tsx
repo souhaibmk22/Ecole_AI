@@ -47,6 +47,8 @@ const METHOD_LABELS: Record<string, string> = {
 interface AdminCaisseClientViewProps {
   initialEnrollments: any[];
   initialSummary: any;
+  canViewGlobalFinance?: boolean;
+  defaultTab?: "guichet" | "finances";
   adminId: string;
   token?: string | null;
 }
@@ -54,10 +56,14 @@ interface AdminCaisseClientViewProps {
 export default function AdminCaisseClientView({
   initialEnrollments,
   initialSummary,
+  canViewGlobalFinance = false,
+  defaultTab = "guichet",
   adminId,
   token,
 }: AdminCaisseClientViewProps) {
-  const [tab, setTab] = useState<"guichet" | "finances">("guichet");
+  const [tab, setTab] = useState<"guichet" | "finances">(
+    canViewGlobalFinance ? defaultTab : "guichet"
+  );
   const [enrollments, setEnrollments] = useState<any[]>(initialEnrollments);
   const [summary, setSummary] = useState<any>(initialSummary);
   const [overduePage, setOverduePage] = useState(1);
@@ -81,10 +87,12 @@ export default function AdminCaisseClientView({
       try {
         const [enr, sum] = await Promise.all([
           gatewayFetch<any[]>("/enrollments", { token }),
-          gatewayFetch<any>(`/finances/summary?overduePage=${nextPage}&overdueLimit=8`, { token }),
+          canViewGlobalFinance
+            ? gatewayFetch<any>(`/finances/summary?overduePage=${nextPage}&overdueLimit=8`, { token })
+            : Promise.resolve(null),
         ]);
         setEnrollments(Array.isArray(enr) ? enr : []);
-        setSummary(sum);
+        if (canViewGlobalFinance) setSummary(sum);
       } finally {
         setLoading(false);
       }
@@ -93,12 +101,12 @@ export default function AdminCaisseClientView({
   );
 
   useEffect(() => {
-    if (tab === "finances") {
+    if (canViewGlobalFinance && tab === "finances") {
       gatewayFetch<any>(`/finances/summary?overduePage=${overduePage}&overdueLimit=8`, { token })
         .then(setSummary)
         .catch(() => {});
     }
-  }, [tab, overduePage, token]);
+  }, [canViewGlobalFinance, tab, overduePage, token]);
 
   const handleAccessStatusChange = async (enrollmentId: string, accessStatus: AccessStatus) => {
     setBusyId(enrollmentId);
@@ -178,13 +186,17 @@ export default function AdminCaisseClientView({
         <div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-turquoise/15 text-teal-dark text-xs font-bold uppercase tracking-wider mb-2">
             <Sparkles className="w-3.5 h-3.5" />
-            Caisse &amp; Trésorerie (Dinars DA)
+            {canViewGlobalFinance ? "Caisse & Trésorerie (Dinars DA)" : "Guichet Opérationnel (Dinars DA)"}
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-navy tracking-tight">
-            Caisse, Paiements &amp; Matrice F02.6
+            {canViewGlobalFinance && tab === "finances"
+              ? "Bilan Financier Global (Direction)"
+              : "Guichet Caisse & Matrice F02.6"}
           </h1>
           <p className="text-sm text-navy/60 mt-1">
-            Validez les dossiers, marquez les échéances comme payées/non payées, suivez les séances restantes et éditez les factures PDF.
+            {canViewGlobalFinance
+              ? "Validez les dossiers, suivez les recettes globales en DA et éditez les factures PDF."
+              : "Validez les dossiers, encaissez les échéances au guichet et éditez les reçus PDF (le chiffre d'affaires global est réservé à la Direction)."}
           </p>
         </div>
 
@@ -199,62 +211,66 @@ export default function AdminCaisseClientView({
       </div>
 
       {/* Onglets */}
-      <div className="flex flex-wrap gap-2 bg-white p-1.5 rounded-2xl border border-navy/10 shadow-xs w-fit">
-        <button
-          type="button"
-          onClick={() => setTab("guichet")}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black cursor-pointer transition-all ${
-            tab === "guichet" ? "bg-navy text-white shadow-xs" : "text-navy/70 hover:bg-[#f4f7f9]"
-          }`}
-        >
-          <Shield className="w-4 h-4 text-turquoise" />
-          <span>Guichet &amp; Dossiers ({enrollments.length})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("finances")}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black cursor-pointer transition-all ${
-            tab === "finances" ? "bg-navy text-white shadow-xs" : "text-navy/70 hover:bg-[#f4f7f9]"
-          }`}
-        >
-          <BarChart3 className="w-4 h-4 text-orange" />
-          <span>Bilan Financier &amp; Impayés (DA)</span>
-        </button>
-      </div>
+      {canViewGlobalFinance && (
+        <div className="flex flex-wrap gap-2 bg-white p-1.5 rounded-2xl border border-navy/10 shadow-xs w-fit">
+          <button
+            type="button"
+            onClick={() => setTab("guichet")}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black cursor-pointer transition-all ${
+              tab === "guichet" ? "bg-navy text-white shadow-xs" : "text-navy/70 hover:bg-[#f4f7f9]"
+            }`}
+          >
+            <Shield className="w-4 h-4 text-turquoise" />
+            <span>Guichet &amp; Dossiers ({enrollments.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("finances")}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black cursor-pointer transition-all ${
+              tab === "finances" ? "bg-navy text-white shadow-xs" : "text-navy/70 hover:bg-[#f4f7f9]"
+            }`}
+          >
+            <BarChart3 className="w-4 h-4 text-orange" />
+            <span>Bilan Financier &amp; Impayés (DA)</span>
+          </button>
+        </div>
+      )}
 
-      {/* KPIs globaux */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        <StatCard
-          title="Chiffre Facturé"
-          value={formatDa(summary?.totalExpectedDa || 0)}
-          subtitle={`${enrollments.length} dossier(s)`}
-          icon={BarChart3}
-          color="navy"
-        />
-        <StatCard
-          title="Recettes Encaissées"
-          value={formatDa(totalCollected)}
-          subtitle={`Recouvrement : ${summary?.collectionRate || 0}%`}
-          icon={TrendingUp}
-          color="turquoise"
-        />
-        <StatCard
-          title="À Venir"
-          value={formatDa(summary?.totalPendingDa || 0)}
-          subtitle="Tranches non échues"
-          icon={Wallet}
-          color="purple"
-        />
-        <StatCard
-          title="En Retard"
-          value={formatDa(summary?.totalOverdueDa || 0)}
-          subtitle={`${summary?.overduePayments?.total || 0} tranche(s) échue(s)`}
-          icon={AlertTriangle}
-          color="orange"
-        />
-      </div>
+      {/* KPIs globaux : réservés strictement à la Direction */}
+      {canViewGlobalFinance && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <StatCard
+            title="Chiffre Facturé"
+            value={formatDa(summary?.totalExpectedDa || 0)}
+            subtitle={`${enrollments.length} dossier(s)`}
+            icon={BarChart3}
+            color="navy"
+          />
+          <StatCard
+            title="Recettes Encaissées"
+            value={formatDa(totalCollected)}
+            subtitle={`Recouvrement : ${summary?.collectionRate || 0}%`}
+            icon={TrendingUp}
+            color="turquoise"
+          />
+          <StatCard
+            title="À Venir"
+            value={formatDa(summary?.totalPendingDa || 0)}
+            subtitle="Tranches non échues"
+            icon={Wallet}
+            color="purple"
+          />
+          <StatCard
+            title="En Retard"
+            value={formatDa(summary?.totalOverdueDa || 0)}
+            subtitle={`${summary?.overduePayments?.total || 0} tranche(s) échue(s)`}
+            icon={AlertTriangle}
+            color="orange"
+          />
+        </div>
+      )}
 
-      {tab === "guichet" ? (
+      {tab === "guichet" || !canViewGlobalFinance ? (
         <div className="space-y-4">
           {/* Barre de filtres */}
           <div className="bg-white rounded-3xl p-4 border border-navy/10 shadow-sm flex flex-wrap items-center gap-3">

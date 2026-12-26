@@ -86,13 +86,83 @@ export async function createUserAccount(formData: {
   }
 }
 
-export async function resetUserPassword(_targetUserId: string) {
-  const newTempPassword = generateTempPassword(10);
-  return {
-    success: true,
-    tempPassword: newTempPassword,
-    error: undefined as string | undefined,
-  };
+export async function resetUserPassword(targetUserId: string, customPassword?: string) {
+  const token = await getAuthToken();
+  const actor = await getCurrentUserProfile();
+  const newPassword = (customPassword || "").trim() || generateTempPassword(10);
+  try {
+    await gatewayFetch(`/users/${encodeURIComponent(targetUserId)}/reset-password`, {
+      method: "POST",
+      token,
+      body: JSON.stringify({
+        newPassword,
+        actorId: actor?.id,
+      }),
+    });
+    revalidatePath(`/admin/utilisateurs/${targetUserId}`);
+    revalidatePath("/admin/utilisateurs");
+    return {
+      success: true,
+      tempPassword: newPassword,
+      error: undefined as string | undefined,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      tempPassword: "",
+      error: (err?.message || "Impossible de réinitialiser le mot de passe.") as string | undefined,
+    };
+  }
+}
+
+export async function toggleUserActiveAction(
+  targetUserId: string,
+  isActive: boolean,
+  reason?: string
+) {
+  const token = await getAuthToken();
+  const actor = await getCurrentUserProfile();
+  try {
+    await gatewayFetch(`/users/${encodeURIComponent(targetUserId)}/status`, {
+      method: "PATCH",
+      token,
+      body: JSON.stringify({
+        isActive,
+        reason: reason?.trim() || undefined,
+        actorId: actor?.id,
+      }),
+    });
+    revalidatePath(`/admin/utilisateurs/${targetUserId}`);
+    revalidatePath("/admin/utilisateurs");
+    return { success: true, error: undefined as string | undefined };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: (err?.message || "Impossible de modifier le statut du compte.") as string | undefined,
+    };
+  }
+}
+
+export async function toggleStudentFinanceVisibilityAction(
+  studentId: string,
+  canStudentViewFinance: boolean
+) {
+  const token = await getAuthToken();
+  const actor = await getCurrentUserProfile();
+  try {
+    await gatewayFetch(`/users/${encodeURIComponent(studentId)}/finance-visibility`, {
+      method: "PATCH",
+      token,
+      body: JSON.stringify({ canStudentViewFinance, actorId: actor?.id }),
+    });
+    revalidatePath(`/admin/utilisateurs/${studentId}`);
+    return { success: true, error: undefined as string | undefined };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: (err?.message || "Impossible de modifier la visibilité financière.") as string | undefined,
+    };
+  }
 }
 
 export async function deleteUserAccount(targetUserId: string) {

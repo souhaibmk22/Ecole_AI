@@ -1543,16 +1543,37 @@ export class PedagogieService {
       throw new RpcException({ statusCode: 400, message: 'Le message ne peut pas être vide.' });
     }
 
+    const [conv, senderProfile] = await Promise.all([
+      this.prisma.chatConversation.findUnique({
+        where: { id: dto.conversationId },
+        select: { id: true, type: true },
+      }),
+      this.prisma.profile.findUnique({
+        where: { id: dto.senderId },
+        select: { role: true },
+      }),
+    ]);
+
+    if (!conv) {
+      throw new RpcException({ statusCode: 404, message: 'Conversation introuvable.' });
+    }
+
+    // Protection des mineurs : dans un échange encadré (prof <-> élève),
+    // l'administration / direction / vie scolaire est en LECTURE SEULE stricte (supervision uniquement).
+    if (conv.type === 'supervised' && this.isSupervisorRole(senderProfile?.role)) {
+      throw new RpcException({
+        statusCode: 403,
+        message:
+          "Mode supervision uniquement : l'administration, la direction et la vie scolaire ne peuvent pas écrire dans un échange encadré entre professeur et élève.",
+      });
+    }
+
     let participant = await this.prisma.chatParticipant.findUnique({
       where: {
         conversationId_userId: { conversationId: dto.conversationId, userId: dto.senderId },
       },
     });
     if (!participant) {
-      const senderProfile = await this.prisma.profile.findUnique({
-        where: { id: dto.senderId },
-        select: { role: true },
-      });
       if (this.isSupervisorRole(senderProfile?.role)) {
         participant = await this.prisma.chatParticipant.create({
           data: { conversationId: dto.conversationId, userId: dto.senderId },

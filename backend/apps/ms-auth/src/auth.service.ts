@@ -522,7 +522,12 @@ export class AuthService {
     return updated;
   }
 
-  async setUserActive(dto: { userId: string; isActive: boolean; actorId?: string }) {
+  async setUserActive(dto: {
+    userId: string;
+    isActive: boolean;
+    reason?: string;
+    actorId?: string;
+  }) {
     const existing = await this.prisma.profile.findUnique({ where: { id: dto.userId } });
     if (!existing) {
       throw new RpcException({ statusCode: 404, message: 'Compte introuvable.' });
@@ -538,10 +543,45 @@ export class AuthService {
         actorId: dto.actorId || null,
         action: updated.isActive ? 'ACCOUNT_ACTIVATED' : 'ACCOUNT_SUSPENDED',
         targetResource: dto.userId,
-        details: { pseudo: updated.pseudo, isActive: updated.isActive },
+        details: {
+          pseudo: updated.pseudo,
+          isActive: updated.isActive,
+          reason: dto.reason?.trim() || null,
+        },
       },
     });
 
     return updated;
+  }
+
+  async adminResetPassword(dto: { userId: string; newPassword: string; actorId?: string }) {
+    if (!dto.newPassword || dto.newPassword.length < 6) {
+      throw new RpcException({
+        statusCode: 400,
+        message: 'Le mot de passe doit contenir au moins 6 caractères.',
+      });
+    }
+
+    const existing = await this.prisma.profile.findUnique({ where: { id: dto.userId } });
+    if (!existing) {
+      throw new RpcException({ statusCode: 404, message: 'Utilisateur introuvable.' });
+    }
+
+    const newHash = await bcrypt.hash(dto.newPassword, 10);
+    await this.prisma.profile.update({
+      where: { id: dto.userId },
+      data: { passwordHash: newHash },
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: dto.actorId || null,
+        action: 'PASSWORD_RESET_BY_ADMIN',
+        targetResource: dto.userId,
+        details: { pseudo: existing.pseudo, role: existing.role },
+      },
+    });
+
+    return { success: true, userId: existing.id, pseudo: existing.pseudo };
   }
 }

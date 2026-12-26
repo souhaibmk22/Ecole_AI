@@ -1117,11 +1117,13 @@ export default function ChatClientView({
     switch (role) {
       case "PROF":
         return <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-turquoise/15 text-teal-dark border border-turquoise/20">Enseignant 🎓</span>;
-      case "ADMIN":
-      case "VIE_SCOLAIRE":
-      case "DIRECTION":
       case "SUPER_ADMIN":
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-orange/15 text-orange-dark border border-orange/20">Direction 🛡️</span>;
+      case "DIRECTION":
+        return <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-100 text-purple-800 border border-purple-200">Direction 🛡️</span>;
+      case "VIE_SCOLAIRE":
+        return <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-200">Vie Scolaire 📋</span>;
+      case "ADMIN":
+        return <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-orange/15 text-orange-dark border border-orange/20">Administration 🛡️</span>;
       case "PARENT":
         return <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200">Parent 👨‍👩‍👧</span>;
       case "ETUDIANT":
@@ -1137,8 +1139,12 @@ export default function ChatClientView({
         const roleLabel =
           other.role === "PROF"
             ? "Professeur"
-            : other.role === "ADMIN" || other.role === "VIE_SCOLAIRE" || other.role === "DIRECTION" || other.role === "SUPER_ADMIN"
+            : other.role === "SUPER_ADMIN" || other.role === "DIRECTION"
             ? "Direction"
+            : other.role === "VIE_SCOLAIRE"
+            ? "Vie Scolaire"
+            : other.role === "ADMIN"
+            ? "Administration"
             : other.role === "PARENT"
             ? "Parent"
             : "Élève";
@@ -1513,9 +1519,11 @@ export default function ChatClientView({
                     <p className="text-[10px] sm:text-[11px] text-navy/50 truncate">
                       {activeConversation.class?.name
                         ? `Classe : ${activeConversation.class.name}`
+                        : activeConversation.type === "supervised"
+                        ? "Échange encadré — Surveillé par l'administration"
                         : activeConversation.type === "direct"
                         ? "Discussion privée 1-à-1 sécurisée"
-                        : "Espace d'échange Mon École en Live"}
+                        : "Espace d'échange École SoutienPlus"}
                     </p>
                   </div>
                 </div>
@@ -1563,6 +1571,18 @@ export default function ChatClientView({
                   </div>
                 </div>
               </div>
+
+              {/* Bandeau permanent de surveillance pour les échanges encadrés (Prof ↔ Élève mineur) */}
+              {activeConversation.type === "supervised" && (
+                <div className="px-3.5 sm:px-4 py-2 bg-red-50 border-b border-red-200 flex items-center gap-2 text-[11px] text-red-800 font-bold shrink-0">
+                  <ShieldAlert className="w-4 h-4 text-red-600 shrink-0" />
+                  <span>
+                    {isSupervisionStaff
+                      ? "Mode supervision en lecture seule : cet échange entre professeur et élève est auditable par l'administration, sans possibilité d'y écrire."
+                      : "Échange encadré : pour la protection des mineurs, ces messages sont visibles et surveillés par l'administration scolaire."}
+                  </span>
+                </div>
+              )}
 
               {/* Conteneur de messages avec scroll ultra-optimisé */}
               <div
@@ -2061,8 +2081,22 @@ export default function ChatClientView({
                 </div>
               )}
 
-              {/* Barre d'envoi Fixe en bas ou Message Mode Lecture Seule */}
-              {activeConversation.isReadonlyForMembers ? (
+              {/* Barre d'envoi Fixe en bas ou Message Mode Lecture Seule / Supervision */}
+              {activeConversation.type === "supervised" && isSupervisionStaff ? (
+                <div className="p-3 sm:p-4 border-t border-red-200 bg-red-50/90 shrink-0 z-10 flex items-center gap-3 text-xs text-red-900">
+                  <div className="w-9 h-9 rounded-2xl bg-red-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                    <ShieldAlert className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-black text-red-900 text-xs sm:text-sm truncate">
+                      Supervision uniquement — Écriture désactivée
+                    </div>
+                    <div className="text-[10px] sm:text-xs text-red-700/90 truncate">
+                      Seuls le professeur et l&apos;élève peuvent échanger dans ce salon encadré. L&apos;administration consulte l&apos;historique en lecture seule.
+                    </div>
+                  </div>
+                </div>
+              ) : activeConversation.isReadonlyForMembers ? (
                 <div className="p-3 sm:p-4 border-t border-navy/5 bg-gradient-to-r from-amber-50/80 via-orange-50/50 to-amber-50/80 shrink-0 z-10 flex items-center justify-between gap-3 text-xs text-amber-950">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-9 h-9 rounded-2xl bg-orange text-white flex items-center justify-center text-sm font-black shrink-0 shadow-2xs">

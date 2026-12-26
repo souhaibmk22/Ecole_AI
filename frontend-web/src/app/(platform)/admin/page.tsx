@@ -1,7 +1,8 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import StatCard from "@/components/platform/StatCard";
 import { gatewayFetch } from "@/lib/api";
-import { getAuthToken } from "@/lib/auth/serverAuth";
+import { getAuthToken, getCurrentUserProfile } from "@/lib/auth/serverAuth";
 import { MOCK_ADMIN_STATS, MOCK_MEETINGS } from "@/lib/mock/mockData";
 import {
   Users,
@@ -18,6 +19,10 @@ import {
 import { fetchAdminMeetingsAction } from "./planning/actions";
 
 export default async function AdminDashboard() {
+  const profile = await getCurrentUserProfile();
+  if (profile?.role === "VIE_SCOLAIRE") {
+    redirect("/admin/presences");
+  }
   const token = await getAuthToken();
   let { profCount, studentCount, classCount } = MOCK_ADMIN_STATS;
 

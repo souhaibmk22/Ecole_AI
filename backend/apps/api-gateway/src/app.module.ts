@@ -1,11 +1,16 @@
 import { Module } from '@nestjs/common';
+import { JwtModule } from '@nestjs/jwt';
 import { ClientsModule, Transport } from '@nestjs/microservices';
 import { MICROSERVICE_TOKENS } from '@app/common';
 import { GatewayController } from './gateway.controller';
 import { MinioStorageService } from './minio.service';
+import { JwtRolesGuard } from './rbac.guard';
 
 @Module({
   imports: [
+    JwtModule.register({
+      secret: process.env.JWT_SECRET || 'ecole_ai_super_secret_jwt_2027',
+    }),
     ClientsModule.register([
       {
         name: MICROSERVICE_TOKENS.AUTH,
@@ -50,6 +55,6 @@ import { MinioStorageService } from './minio.service';
     ]),
   ],
   controllers: [GatewayController],
-  providers: [MinioStorageService],
+  providers: [MinioStorageService, JwtRolesGuard],
 })
 export class AppModule {}
