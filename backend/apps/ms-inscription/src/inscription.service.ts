@@ -188,6 +188,136 @@ export class InscriptionService {
   }
 
   /**
+   * F02.4 : Lister les pièces justificatives d'une inscription
+   */
+  async listDocuments(enrollmentId: string) {
+    return this.prisma.enrollmentDocument.findMany({
+      where: { enrollmentId },
+      orderBy: { uploadedAt: 'desc' },
+    });
+  }
+
+  /**
+   * F02.4 : Ajouter une pièce justificative (stockée dans le bucket MinIO ecole-documents)
+   */
+  async addDocument(dto: {
+    enrollmentId: string;
+    docType: string;
+    fileKey: string;
+    fileName: string;
+    actorId?: string;
+  }) {
+    if (!dto.enrollmentId || !dto.docType || !dto.fileKey || !dto.fileName) {
+      throw new RpcException({ statusCode: 400, message: 'Informations de pièce justificative incomplètes.' });
+    }
+    const enrollment = await this.prisma.enrollment.findUnique({ where: { id: dto.enrollmentId } });
+    if (!enrollment) {
+      throw new RpcException({ statusCode: 404, message: 'Inscription introuvable' });
+    }
+
+    const doc = await this.prisma.enrollmentDocument.create({
+      data: {
+        enrollmentId: dto.enrollmentId,
+        docType: dto.docType.trim(),
+        fileKey: dto.fileKey.trim(),
+        fileName: dto.fileName.trim(),
+        verified: false,
+        status: 'EN_ATTENTE',
+      },
+    });
+
+    if (enrollment.inscriptionStatus === InscriptionStatus.PEDAGOGIQUE_EN_COURS) {
+      await this.prisma.enrollment.update({
+        where: { id: dto.enrollmentId },
+        data: { inscriptionStatus: InscriptionStatus.EN_ATTENTE_VALIDATION },
+      });
+    }
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: dto.actorId || enrollment.studentId,
+        action: 'DOCUMENT_UPLOADED',
+        targetResource: doc.id,
+        details: { enrollmentId: dto.enrollmentId, docType: doc.docType, fileName: doc.fileName },
+      },
+    });
+    await this.cache?.invalidatePrefix('finances:');
+    return doc;
+  }
+
+  /**
+   * F02.4 : Valider ou refuser une pièce justificative (ADMIN / DIRECTION)
+   */
+  async reviewDocument(dto: {
+    enrollmentId: string;
+    docId: string;
+    status: 'VALIDE' | 'REFUSE';
+    rejectionReason?: string;
+    actorId?: string;
+  }) {
+    const doc = await this.prisma.enrollmentDocument.findFirst({
+      where: { id: dto.docId, enrollmentId: dto.enrollmentId },
+      include: { enrollment: { select: { studentId: true } } },
+    });
+    if (!doc) {
+      throw new RpcException({ statusCode: 404, message: 'Pièce justificative introuvable' });
+    }
+    if (dto.status === 'REFUSE' && !dto.rejectionReason?.trim()) {
+      throw new RpcException({ statusCode: 400, message: 'Le motif de refus est obligatoire.' });
+    }
+
+    const updated = await this.prisma.enrollmentDocument.update({
+      where: { id: dto.docId },
+      data: {
+        status: dto.status,
+        verified: dto.status === 'VALIDE',
+        rejectionReason: dto.status === 'REFUSE' ? dto.rejectionReason!.trim() : null,
+        reviewedById: dto.actorId || null,
+        reviewedAt: new Date(),
+      },
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: dto.actorId || null,
+        action: dto.status === 'VALIDE' ? 'DOCUMENT_VALIDATED' : 'DOCUMENT_REJECTED',
+        targetResource: doc.id,
+        details: {
+          enrollmentId: dto.enrollmentId,
+          docType: doc.docType,
+          status: dto.status,
+          rejectionReason: updated.rejectionReason,
+        },
+      },
+    });
+    await this.cache?.invalidatePrefix('finances:');
+    return updated;
+  }
+
+  /**
+   * F02.4 : Supprimer une pièce justificative (pour remplacement)
+   */
+  async deleteDocument(dto: { enrollmentId: string; docId: string; actorId?: string }) {
+    const doc = await this.prisma.enrollmentDocument.findFirst({
+      where: { id: dto.docId, enrollmentId: dto.enrollmentId },
+    });
+    if (!doc) {
+      throw new RpcException({ statusCode: 404, message: 'Pièce justificative introuvable' });
+    }
+    await this.prisma.enrollmentDocument.delete({ where: { id: dto.docId } });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: dto.actorId || null,
+        action: 'DOCUMENT_DELETED',
+        targetResource: dto.docId,
+        details: { enrollmentId: dto.enrollmentId, docType: doc.docType },
+      },
+    });
+    await this.cache?.invalidatePrefix('finances:');
+    return { deleted: true, id: dto.docId };
+  }
+
+  /**
    * Enregistrement d'un paiement au guichet ou en ligne (E13 - F13.12)
    */
   async recordPayment(dto: {
@@ -341,6 +471,7 @@ export class InscriptionService {
         include: {
           items: { include: { offer: true } },
           payments: { orderBy: { installmentNum: 'asc' } },
+          documents: { orderBy: { uploadedAt: 'desc' } },
           classGroup: { select: { id: true, name: true, levelCode: true } },
         },
         orderBy: { createdAt: 'desc' },

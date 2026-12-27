@@ -23,6 +23,7 @@ import {
 import { formatDa, gatewayFetch } from "@/lib/api";
 import StatCard from "@/components/platform/StatCard";
 import ReceiptPrintModal from "@/components/platform/ReceiptPrintModal";
+import EnrollmentDocumentsPanel from "@/components/platform/EnrollmentDocumentsPanel";
 
 type AccessStatus =
   | "VALIDE_AUTORISE"
@@ -450,6 +451,16 @@ export default function AdminCaisseClientView({
                         );
                       })}
                     </div>
+
+                    <EnrollmentDocumentsPanel
+                      enrollmentId={enr.id}
+                      initialDocuments={enr.documents || []}
+                      token={token}
+                      actorId={adminId}
+                      canUpload={false}
+                      canReview={true}
+                      onChanged={() => refreshAll()}
+                    />
                   </div>
                 );
               })}

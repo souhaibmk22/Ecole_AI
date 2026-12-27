@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { CourseMaterial, MaterialType, Profile } from "@/lib/types";
 import { formatDa } from "@/lib/api";
-import { fetchStudentMaterialsAction, unlockPaidMaterialAction } from "./actions";
+import { fetchStudentMaterialsAction, unlockPaidMaterialAction, recordMaterialViewAction } from "./actions";
 import UniversalDocumentViewerModal, { DocumentViewerItem } from "@/components/platform/UniversalDocumentViewerModal";
 import AttachmentActionCard from "@/components/platform/AttachmentActionCard";
 
@@ -79,8 +79,11 @@ export default function EtudiantCoursClientView({
     setUnlockingId(null);
   };
 
-  const openDocumentViewer = (url: string, fileName?: string, title?: string) => {
+  const openDocumentViewer = (url: string, fileName?: string, title?: string, materialId?: string) => {
     if (!url) return;
+    if (materialId) {
+      recordMaterialViewAction(materialId).catch(() => {});
+    }
     setActiveDocumentViewer({
       url,
       fileName: fileName || "Support de cours",
@@ -493,7 +496,8 @@ export default function EtudiantCoursClientView({
                           url={mat.fileUrl}
                           fileName={mat.title}
                           label={mat.subject?.name || "Support de cours"}
-                          onView={openDocumentViewer}
+                          onView={(u, fn, t) => openDocumentViewer(u, fn, t, mat.id)}
+                          allowDownload={false}
                         />
                       )}
 
@@ -501,7 +505,7 @@ export default function EtudiantCoursClientView({
                         <div className="grid grid-cols-2 gap-2">
                           <button
                             type="button"
-                            onClick={() => openDocumentViewer(mat.externalUrl || mat.fileUrl || "", mat.title, mat.subject?.name)}
+                            onClick={() => openDocumentViewer(mat.externalUrl || mat.fileUrl || "", mat.title, mat.subject?.name, mat.id)}
                             className="w-full bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs py-2.5 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
                           >
                             <Play className="w-3.5 h-3.5 fill-white" />
@@ -511,6 +515,7 @@ export default function EtudiantCoursClientView({
                             href={mat.externalUrl || mat.fileUrl || "#"}
                             target="_blank"
                             rel="noopener noreferrer"
+                            onClick={() => recordMaterialViewAction(mat.id).catch(() => {})}
                             className="w-full bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold text-xs py-2.5 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer border border-purple-200"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
@@ -524,6 +529,7 @@ export default function EtudiantCoursClientView({
                           href={mat.externalUrl}
                           target="_blank"
                           rel="noopener noreferrer"
+                          onClick={() => recordMaterialViewAction(mat.id).catch(() => {})}
                           className="w-full bg-teal-50 hover:bg-teal-100 text-teal-dark font-bold text-xs py-2.5 rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer border border-turquoise/20"
                         >
                           <ExternalLink className="w-4 h-4 text-turquoise" />
@@ -539,10 +545,11 @@ export default function EtudiantCoursClientView({
         </div>
       )}
 
-      {/* 📄 Visionneuse de document universelle */}
+      {/* 📄 Visionneuse de document universelle (lecture seule élève) */}
       <UniversalDocumentViewerModal
         document={activeDocumentViewer}
         onClose={() => setActiveDocumentViewer(null)}
+        allowDownload={false}
       />
     </div>
   );

@@ -34,6 +34,16 @@ export class PedagogieController {
     return this.pedagogieService.recordMaterialView(payload.materialId, payload.studentId);
   }
 
+  @MessagePattern(PEDAGOGIE_PATTERNS.GET_MATERIAL_PROGRESS)
+  getMaterialProgress(@Payload() payload: { materialId: string }) {
+    return this.pedagogieService.getMaterialProgress(payload.materialId);
+  }
+
+  @MessagePattern(PEDAGOGIE_PATTERNS.NOTIFY_UNVIEWED_STUDENTS)
+  notifyUnviewedStudents(@Payload() payload: { materialId: string; actorId?: string }) {
+    return this.pedagogieService.notifyUnviewedStudents(payload);
+  }
+
   @MessagePattern(PEDAGOGIE_PATTERNS.UNLOCK_PAID_MATERIAL)
   unlockPaidMaterial(@Payload() payload: { materialId: string; studentId: string; actorId?: string }) {
     return this.pedagogieService.unlockPaidMaterial(payload);

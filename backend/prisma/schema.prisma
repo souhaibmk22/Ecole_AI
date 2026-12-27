@@ -382,16 +382,21 @@ model EnrollmentItem {
 }
 
 model EnrollmentDocument {
-  id           String   @id @default(uuid())
-  enrollmentId String   @map("enrollment_id")
-  docType      String   @map("doc_type") // certificat_scolarite, extrait_naissance, photo
-  fileKey      String   @map("file_key") // Clé MinIO S3
-  fileName     String   @map("file_name")
-  verified     Boolean  @default(false)
-  uploadedAt   DateTime @default(now()) @map("uploaded_at")
+  id              String    @id @default(uuid())
+  enrollmentId    String    @map("enrollment_id")
+  docType         String    @map("doc_type") // certificat_scolarite, extrait_naissance, photo, recu_paiement
+  fileKey         String    @map("file_key") // Clé MinIO S3 (bucket ecole-documents)
+  fileName        String    @map("file_name")
+  verified        Boolean   @default(false)
+  status          String    @default("EN_ATTENTE") // EN_ATTENTE, VALIDE, REFUSE
+  rejectionReason String?   @map("rejection_reason")
+  reviewedById    String?   @map("reviewed_by_id")
+  reviewedAt      DateTime? @map("reviewed_at")
+  uploadedAt      DateTime  @default(now()) @map("uploaded_at")
 
   enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
 
+  @@index([enrollmentId, status])
   @@map("enrollment_documents")
 }
 

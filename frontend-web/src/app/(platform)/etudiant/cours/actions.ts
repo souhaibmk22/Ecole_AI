@@ -51,6 +51,24 @@ export async function fetchStudentMaterialsAction() {
   };
 }
 
+export async function recordMaterialViewAction(materialId: string) {
+  const token = await getAuthToken();
+  const profile = await getCurrentUserProfile();
+  if (!profile || profile.id.startsWith("d0000000") || !materialId) {
+    return { success: false };
+  }
+  try {
+    await gatewayFetch(`/pedagogie/materials/${encodeURIComponent(materialId)}/view`, {
+      method: "POST",
+      token,
+      body: JSON.stringify({ studentId: profile.id }),
+    });
+    return { success: true };
+  } catch {
+    return { success: false };
+  }
+}
+
 export async function unlockPaidMaterialAction(materialId: string) {
   const token = await getAuthToken();
   const profile = await getCurrentUserProfile();

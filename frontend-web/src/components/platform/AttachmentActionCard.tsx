@@ -17,6 +17,7 @@ interface AttachmentActionCardProps {
   label?: string; // e.g. "Sujet & Énoncé officiel", "Ma copie déposée", "Corrigé Officiel", "Document de cours"
   onView: (url: string, fileName?: string, title?: string) => void;
   compact?: boolean;
+  allowDownload?: boolean;
 }
 
 export function isRawFileName(fileName?: string): boolean {
@@ -61,6 +62,7 @@ export default function AttachmentActionCard({
   label,
   onView,
   compact = false,
+  allowDownload = true,
 }: AttachmentActionCardProps) {
   if (!url) return null;
 
@@ -123,16 +125,18 @@ export default function AttachmentActionCard({
             <Eye className="w-3.5 h-3.5" />
             <span>Voir</span>
           </button>
-          <a
-            href={url}
-            download={displayTitle}
-            target="_blank"
-            rel="noreferrer"
-            className="p-1.5 bg-navy/5 hover:bg-navy/10 text-navy rounded-xl transition-colors flex items-center justify-center cursor-pointer"
-            title="Télécharger"
-          >
-            <Download className="w-3.5 h-3.5" />
-          </a>
+          {allowDownload && (
+            <a
+              href={url}
+              download={displayTitle}
+              target="_blank"
+              rel="noreferrer"
+              className="p-1.5 bg-navy/5 hover:bg-navy/10 text-navy rounded-xl transition-colors flex items-center justify-center cursor-pointer"
+              title="Télécharger"
+            >
+              <Download className="w-3.5 h-3.5" />
+            </a>
+          )}
         </div>
       </div>
     );
@@ -163,26 +167,28 @@ export default function AttachmentActionCard({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 pt-1 border-t border-navy/10">
+      <div className={`${allowDownload ? "grid grid-cols-2" : "grid grid-cols-1"} gap-2 pt-1 border-t border-navy/10`}>
         <button
           type="button"
           onClick={() => onView(url, fileName, displayTitle)}
           className="w-full py-2 px-3 rounded-xl bg-turquoise/15 hover:bg-turquoise text-teal-dark hover:text-white font-bold text-xs transition-all flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
         >
           <Eye className="w-3.5 h-3.5" />
-          <span>Voir en direct</span>
+          <span>{allowDownload ? "Voir en direct" : "Consulter en lecture seule"}</span>
         </button>
 
-        <a
-          href={url}
-          download={displayTitle}
-          target="_blank"
-          rel="noreferrer"
-          className="w-full py-2 px-3 rounded-xl bg-navy/5 hover:bg-navy/10 text-navy font-bold text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-        >
-          <Download className="w-3.5 h-3.5 text-navy/70" />
-          <span>Télécharger</span>
-        </a>
+        {allowDownload && (
+          <a
+            href={url}
+            download={displayTitle}
+            target="_blank"
+            rel="noreferrer"
+            className="w-full py-2 px-3 rounded-xl bg-navy/5 hover:bg-navy/10 text-navy font-bold text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-navy/70" />
+            <span>Télécharger</span>
+          </a>
+        )}
       </div>
     </div>
   );

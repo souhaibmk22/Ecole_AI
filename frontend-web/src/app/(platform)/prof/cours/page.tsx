@@ -53,6 +53,7 @@ export default async function ProfCoursPage() {
       teacher={activeProfile}
       assignedSubjects={assignedSubjects}
       initialMaterials={initialMaterials}
+      token={token}
     />
   );
 }

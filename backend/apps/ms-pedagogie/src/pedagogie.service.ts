@@ -322,6 +322,127 @@ export class PedagogieService {
     return view;
   }
 
+  /**
+   * F09.8 : Suivi de consultation pré-séance (Prof / Admin / Direction / Vie Scolaire)
+   */
+  async getMaterialProgress(materialId: string) {
+    const material = await this.prisma.courseMaterial.findUnique({
+      where: { id: materialId },
+      include: {
+        subject: { select: { id: true, name: true, levelCode: true } },
+        classGroup: { select: { id: true, name: true, levelCode: true } },
+      },
+    });
+    if (!material) {
+      throw new RpcException({ statusCode: 404, message: 'Ressource introuvable.' });
+    }
+
+    let students: { id: string; firstName: string | null; lastName: string | null; pseudo: string }[] = [];
+    if (material.classGroupId) {
+      const enrollments = await this.prisma.enrollment.findMany({
+        where: { classGroupId: material.classGroupId },
+        include: {
+          student: { select: { id: true, firstName: true, lastName: true, pseudo: true } },
+        },
+      });
+      const seen = new Set<string>();
+      for (const e of enrollments) {
+        if (e.student && !seen.has(e.student.id)) {
+          seen.add(e.student.id);
+          students.push(e.student);
+        }
+      }
+    } else if (material.subject?.levelCode) {
+      students = await this.prisma.profile.findMany({
+        where: { role: 'ETUDIANT' as any, levelCode: material.subject.levelCode },
+        select: { id: true, firstName: true, lastName: true, pseudo: true },
+        orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+      });
+    }
+
+    const progressRows = await this.prisma.materialProgress.findMany({
+      where: { materialId },
+      select: { studentId: true, viewedAt: true },
+    });
+    const progressMap = new Map(progressRows.map((p) => [p.studentId, p]));
+
+    const studentItems = students.map((s) => {
+      const prog = progressMap.get(s.id);
+      return {
+        studentId: s.id,
+        firstName: s.firstName,
+        lastName: s.lastName,
+        pseudo: s.pseudo,
+        viewed: Boolean(prog),
+        viewedAt: prog?.viewedAt || null,
+        completed: Boolean(prog),
+      };
+    });
+
+    const viewedCount = studentItems.filter((s) => s.viewed).length;
+    const totalStudents = studentItems.length;
+    const notViewedCount = totalStudents - viewedCount;
+    const completionRate = totalStudents > 0 ? Math.round((viewedCount / totalStudents) * 100) : 0;
+
+    return {
+      material: {
+        id: material.id,
+        title: material.title,
+        isPreSession: material.isPreSession,
+        subjectName: material.subject?.name || '',
+        className: material.classGroup?.name || material.subject?.levelCode || '',
+      },
+      summary: { totalStudents, viewedCount, notViewedCount, completionRate },
+      students: studentItems.sort((a, b) => Number(a.viewed) - Number(b.viewed)),
+    };
+  }
+
+  /**
+   * F09.8 : Relancer les élèves n'ayant pas encore consulté la ressource pré-séance
+   */
+  async notifyUnviewedStudents(dto: { materialId: string; actorId?: string }) {
+    const progress = await this.getMaterialProgress(dto.materialId);
+    const unviewed = progress.students.filter((s) => !s.viewed);
+    if (unviewed.length === 0) {
+      return { notifiedCount: 0 };
+    }
+
+    const studentIds = unviewed.map((s) => s.studentId);
+    const parentLinks = await this.prisma.parentStudent.findMany({
+      where: { studentId: { in: studentIds } },
+      select: { parentId: true, studentId: true },
+    });
+
+    const notifData: any[] = [];
+    for (const s of unviewed) {
+      notifData.push({
+        userId: s.studentId,
+        type: 'PRE_SESSION_REMINDER',
+        title: 'Ressource pré-séance à consulter',
+        message: `Pensez à consulter "${progress.material.title}" (${progress.material.subjectName}) avant la prochaine séance.`,
+        linkUrl: '/etudiant/cours',
+      });
+    }
+    const notifiedParents = new Set<string>();
+    for (const link of parentLinks) {
+      if (!notifiedParents.has(link.parentId)) {
+        notifiedParents.add(link.parentId);
+        notifData.push({
+          userId: link.parentId,
+          type: 'PRE_SESSION_REMINDER',
+          title: 'Rappel classe inversée',
+          message: `Votre enfant n'a pas encore consulté la ressource "${progress.material.title}" (${progress.material.subjectName}).`,
+          linkUrl: '/parent',
+        });
+      }
+    }
+
+    if (notifData.length > 0) {
+      await this.prisma.notification.createMany({ data: notifData });
+    }
+    return { notifiedCount: unviewed.length, parentsNotified: notifiedParents.size };
+  }
+
   async unlockPaidMaterial(dto: { materialId: string; studentId: string; actorId?: string }) {
     const material = await this.prisma.courseMaterial.findUnique({ where: { id: dto.materialId } });
     if (!material) {

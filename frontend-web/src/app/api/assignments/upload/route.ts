@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
     const bucket =
       folder === "chat"
         ? "ecole-documents"
-        : folder === "materials" || folder === "courses"
+        : folder === "materials" || folder === "courses" || folder === "course_materials"
         ? "ecole-courses"
         : "ecole-assignments";
 

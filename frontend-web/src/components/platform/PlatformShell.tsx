@@ -190,6 +190,7 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
         {
           sectionTitle: "Travail & Évaluations",
           items: [
+            { label: "Cours & Supports", href: "/parent/cours", icon: BookOpen },
             { label: "Devoirs & Travail", href: "/parent/devoirs", icon: FileCheck },
             { label: "Notes & Bulletins", href: "/parent/notes", icon: Award },
           ],

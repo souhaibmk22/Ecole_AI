@@ -32,6 +32,7 @@ export interface DocumentViewerItem {
 interface UniversalDocumentViewerModalProps {
   document: DocumentViewerItem | null;
   onClose: () => void;
+  allowDownload?: boolean;
 }
 
 export function detectFileType(url: string, fileName?: string): "image" | "video" | "pdf" | "audio" | "doc" | "other" {
@@ -60,6 +61,7 @@ export function detectFileType(url: string, fileName?: string): "image" | "video
 export default function UniversalDocumentViewerModal({
   document: docItem,
   onClose,
+  allowDownload = true,
 }: UniversalDocumentViewerModalProps) {
   const [mounted, setMounted] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -247,18 +249,24 @@ export default function UniversalDocumentViewerModal({
             </div>
           )}
 
-          {/* Téléchargement Direct */}
-          <a
-            href={docItem.url}
-            download={displayName}
-            target="_blank"
-            rel="noreferrer"
-            className="p-2 sm:px-3.5 sm:py-2 rounded-xl bg-turquoise hover:bg-turquoise/90 text-white transition-all flex items-center gap-1.5 text-xs font-bold shadow-md shadow-turquoise/20 cursor-pointer"
-            title="Télécharger le fichier sur votre appareil"
-          >
-            <Download className="w-4 h-4" />
-            <span className="hidden sm:inline">Télécharger</span>
-          </a>
+          {/* Téléchargement Direct (masqué en mode lecture seule) */}
+          {allowDownload ? (
+            <a
+              href={docItem.url}
+              download={displayName}
+              target="_blank"
+              rel="noreferrer"
+              className="p-2 sm:px-3.5 sm:py-2 rounded-xl bg-turquoise hover:bg-turquoise/90 text-white transition-all flex items-center gap-1.5 text-xs font-bold shadow-md shadow-turquoise/20 cursor-pointer"
+              title="Télécharger le fichier sur votre appareil"
+            >
+              <Download className="w-4 h-4" />
+              <span className="hidden sm:inline">Télécharger</span>
+            </a>
+          ) : (
+            <span className="px-3 py-1.5 rounded-xl bg-white/10 text-white/80 text-[11px] font-bold border border-white/15">
+              Lecture seule
+            </span>
+          )}
 
           {/* Plein Écran */}
           <button
@@ -311,26 +319,32 @@ export default function UniversalDocumentViewerModal({
 
         {/* B. PDF */}
         {isPdf && (
-          <div className="w-full h-[75vh] max-w-5xl bg-white rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl flex flex-col border border-white/10 relative">
+          <div
+            className="w-full h-[75vh] max-w-5xl bg-white rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl flex flex-col border border-white/10 relative"
+            onContextMenu={(e) => {
+              if (!allowDownload) e.preventDefault();
+            }}
+          >
             <iframe
-              src={`${docItem.url}#toolbar=1&navpanes=0&scrollbar=1`}
+              src={`${docItem.url}#toolbar=${allowDownload ? "1" : "0"}&navpanes=0&scrollbar=1`}
               className="w-full flex-1 border-0"
               title="Visionneuse PDF"
               onLoad={() => setDocLoading(false)}
             />
-            {/* Barre d'action mobile si le PDF natif d'un smartphone a du mal */}
-            <div className="sm:hidden p-2.5 bg-navy text-white text-[11px] flex items-center justify-between border-t border-white/10">
-              <span className="truncate text-white/70">Aperçu PDF interactif</span>
-              <a
-                href={docItem.url}
-                target="_blank"
-                rel="noreferrer"
-                className="text-turquoise font-bold flex items-center gap-1 shrink-0"
-              >
-                <span>Plein écran natif</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
-            </div>
+            {allowDownload && (
+              <div className="sm:hidden p-2.5 bg-navy text-white text-[11px] flex items-center justify-between border-t border-white/10">
+                <span className="truncate text-white/70">Aperçu PDF interactif</span>
+                <a
+                  href={docItem.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-turquoise font-bold flex items-center gap-1 shrink-0"
+                >
+                  <span>Plein écran natif</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            )}
           </div>
         )}
 

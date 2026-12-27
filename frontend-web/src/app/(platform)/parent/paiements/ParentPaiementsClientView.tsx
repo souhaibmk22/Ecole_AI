@@ -24,6 +24,7 @@ import { ParentChildInfo } from "@/lib/types";
 import ParentChildSelector from "@/components/platform/ParentChildSelector";
 import StatCard from "@/components/platform/StatCard";
 import ReceiptPrintModal from "@/components/platform/ReceiptPrintModal";
+import EnrollmentDocumentsPanel from "@/components/platform/EnrollmentDocumentsPanel";
 
 const PAYMENT_MODES = [
   { value: "COMPTANT", label: "Paiement Comptant (1x)" },
@@ -453,6 +454,16 @@ export default function ParentPaiementsClientView({
                       );
                     })}
                   </div>
+
+                  <EnrollmentDocumentsPanel
+                    enrollmentId={enr.id}
+                    initialDocuments={enr.documents || []}
+                    token={token}
+                    actorId={parentId}
+                    canUpload={true}
+                    canReview={false}
+                    onChanged={() => loadChildAccess(selectedChildId)}
+                  />
                 </div>
               );
             })}

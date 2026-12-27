@@ -24,18 +24,21 @@ import {
   Check,
   RotateCcw,
   Layers,
+  Users,
 } from "lucide-react";
 import { CourseMaterial, MaterialType, Profile, SubjectItem } from "@/lib/types";
 import { createMaterialAction, deleteMaterialAction, fetchTeacherMaterialsAction } from "./actions";
 import CameraCaptureModal from "@/components/platform/CameraCaptureModal";
 import UniversalDocumentViewerModal, { DocumentViewerItem } from "@/components/platform/UniversalDocumentViewerModal";
 import AttachmentActionCard from "@/components/platform/AttachmentActionCard";
+import MaterialProgressModal from "@/components/platform/MaterialProgressModal";
 
 interface ProfCoursClientViewProps {
   teacher: Profile;
   assignedSubjects: SubjectItem[];
   initialMaterials: CourseMaterial[];
   allClasses?: { id: string; name: string }[];
+  token?: string | null;
 }
 
 export default function ProfCoursClientView({
@@ -43,7 +46,9 @@ export default function ProfCoursClientView({
   assignedSubjects,
   initialMaterials,
   allClasses = [],
+  token,
 }: ProfCoursClientViewProps) {
+  const [progressMaterial, setProgressMaterial] = useState<{ id: string; title: string } | null>(null);
   const isAdmin =
     teacher.role === "ADMIN" ||
     teacher.role === "VIE_SCOLAIRE" ||
@@ -209,6 +214,7 @@ export default function ProfCoursClientView({
     setCreating(true);
 
     let fileUrl = "";
+    let fileKey = "";
     let fileName = "";
     let fileSize = 0;
 
@@ -218,7 +224,7 @@ export default function ProfCoursClientView({
         try {
           const formData = new FormData();
           formData.append("file", uploadFile);
-          formData.append("folder", "course_materials");
+          formData.append("folder", "courses");
           formData.append("assignmentId", selectedSubjectId);
 
           const res = await fetch("/api/assignments/upload", {
@@ -228,6 +234,7 @@ export default function ProfCoursClientView({
           const data = await res.json();
           if (data.success) {
             fileUrl = data.fileUrl;
+            fileKey = data.fileKey || data.filePath || "";
             fileName = data.fileName;
             fileSize = data.fileSize;
           }
@@ -245,6 +252,7 @@ export default function ProfCoursClientView({
       description: description.trim() || undefined,
       materialType,
       fileUrl: fileUrl || undefined,
+      fileKey: fileKey || undefined,
       fileName: fileName || undefined,
       fileSize: fileSize || undefined,
       externalUrl: externalUrl.trim() || undefined,
@@ -578,13 +586,24 @@ export default function ProfCoursClientView({
                       </span>
                     </div>
 
-                    <button
-                      onClick={() => handleDeleteMaterial(mat.id)}
-                      className="text-navy/30 hover:text-red-500 p-1 rounded-lg transition-colors cursor-pointer"
-                      title="Supprimer la ressource"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setProgressMaterial({ id: mat.id, title: mat.title })}
+                        className="inline-flex items-center gap-1 text-[10px] font-black text-teal-dark bg-teal-50 hover:bg-turquoise hover:text-white border border-teal-200 px-2 py-1 rounded-lg transition-colors cursor-pointer"
+                        title="Voir les élèves ayant consulté cette ressource (F09.8)"
+                      >
+                        <Users className="w-3 h-3" />
+                        <span>Suivi</span>
+                      </button>
+                      <button
+                        onClick={() => handleDeleteMaterial(mat.id)}
+                        className="text-navy/30 hover:text-red-500 p-1 rounded-lg transition-colors cursor-pointer"
+                        title="Supprimer la ressource"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
 
                   {/* Type Badge & Titre */}
@@ -920,6 +939,17 @@ export default function ProfCoursClientView({
         document={activeDocumentViewer}
         onClose={() => setActiveDocumentViewer(null)}
       />
+
+      {/* F09.8 Suivi de consultation pré-séance */}
+      {progressMaterial && (
+        <MaterialProgressModal
+          materialId={progressMaterial.id}
+          materialTitle={progressMaterial.title}
+          token={token}
+          actorId={teacher.id}
+          onClose={() => setProgressMaterial(null)}
+        />
+      )}
     </div>
   );
 }

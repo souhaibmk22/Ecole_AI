@@ -305,6 +305,62 @@ export class GatewayController {
   }
 
   @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
+  @Get('enrollments/:id/documents')
+  @ApiOperation({ summary: 'F02.4 : Lister les pièces justificatives d’une inscription' })
+  listEnrollmentDocuments(@Param('id') id: string) {
+    return this.sendRpc(this.inscriptionClient, INSCRIPTION_PATTERNS.LIST_DOCUMENTS, {
+      enrollmentId: id,
+    });
+  }
+
+  @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
+  @Post('enrollments/:id/documents')
+  @ApiOperation({ summary: 'F02.4 : Ajouter une pièce justificative (clé MinIO ecole-documents)' })
+  addEnrollmentDocument(@Param('id') id: string, @Body() body: any) {
+    return this.sendRpc(this.inscriptionClient, INSCRIPTION_PATTERNS.ADD_DOCUMENT, {
+      enrollmentId: id,
+      docType: body.docType,
+      fileKey: body.fileKey,
+      fileName: body.fileName,
+      actorId: body.actorId,
+    });
+  }
+
+  @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
+  @Patch('enrollments/:id/documents/:docId/review')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  @ApiOperation({ summary: 'F02.4 : Valider ou refuser une pièce justificative' })
+  reviewEnrollmentDocument(
+    @Param('id') id: string,
+    @Param('docId') docId: string,
+    @Body() body: any,
+  ) {
+    return this.sendRpc(this.inscriptionClient, INSCRIPTION_PATTERNS.REVIEW_DOCUMENT, {
+      enrollmentId: id,
+      docId,
+      status: body.status,
+      rejectionReason: body.rejectionReason,
+      actorId: body.actorId,
+    });
+  }
+
+  @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
+  @Delete('enrollments/:id/documents/:docId')
+  @ApiOperation({ summary: 'F02.4 : Supprimer une pièce justificative pour la remplacer' })
+  deleteEnrollmentDocument(
+    @Param('id') id: string,
+    @Param('docId') docId: string,
+    @Query('actorId') actorId?: string,
+  ) {
+    return this.sendRpc(this.inscriptionClient, INSCRIPTION_PATTERNS.DELETE_DOCUMENT, {
+      enrollmentId: id,
+      docId,
+      actorId,
+    });
+  }
+
+  @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
   @Post('payments/:scheduleId/pay')
   @UseGuards(JwtRolesGuard)
   @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN', 'PARENT')
@@ -787,6 +843,32 @@ export class GatewayController {
     return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.RECORD_MATERIAL_VIEW, {
       materialId: id,
       studentId: body.studentId,
+    });
+  }
+
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Get('pedagogie/materials/:id/progress')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN', 'VIE_SCOLAIRE', 'PROF')
+  @ApiOperation({ summary: 'F09.8 : Suivi de consultation pré-séance (élèves ayant vu / non vus)' })
+  getMaterialProgress(@Param('id') id: string) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.GET_MATERIAL_PROGRESS, {
+      materialId: id,
+    });
+  }
+
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Post('pedagogie/materials/:id/notify-unviewed')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN', 'VIE_SCOLAIRE', 'PROF')
+  @ApiOperation({ summary: 'F09.8 : Relancer les élèves n’ayant pas consulté la ressource pré-séance' })
+  notifyUnviewedStudents(
+    @Param('id') id: string,
+    @Body() body: { actorId?: string },
+  ) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.NOTIFY_UNVIEWED_STUDENTS, {
+      materialId: id,
+      actorId: body?.actorId,
     });
   }
 

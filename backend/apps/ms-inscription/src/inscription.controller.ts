@@ -27,6 +27,26 @@ export class InscriptionController {
     return this.inscriptionService.submitAdminDossier(payload);
   }
 
+  @MessagePattern(INSCRIPTION_PATTERNS.LIST_DOCUMENTS)
+  listDocuments(@Payload() payload: { enrollmentId: string }) {
+    return this.inscriptionService.listDocuments(payload.enrollmentId);
+  }
+
+  @MessagePattern(INSCRIPTION_PATTERNS.ADD_DOCUMENT)
+  addDocument(@Payload() payload: any) {
+    return this.inscriptionService.addDocument(payload);
+  }
+
+  @MessagePattern(INSCRIPTION_PATTERNS.REVIEW_DOCUMENT)
+  reviewDocument(@Payload() payload: any) {
+    return this.inscriptionService.reviewDocument(payload);
+  }
+
+  @MessagePattern(INSCRIPTION_PATTERNS.DELETE_DOCUMENT)
+  deleteDocument(@Payload() payload: { enrollmentId: string; docId: string; actorId?: string }) {
+    return this.inscriptionService.deleteDocument(payload);
+  }
+
   @MessagePattern(INSCRIPTION_PATTERNS.RECORD_PAYMENT)
   recordPayment(@Payload() payload: any) {
     return this.inscriptionService.recordPayment(payload);
