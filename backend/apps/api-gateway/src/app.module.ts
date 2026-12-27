@@ -5,6 +5,7 @@ import { MICROSERVICE_TOKENS } from '@app/common';
 import { GatewayController } from './gateway.controller';
 import { MinioStorageService } from './minio.service';
 import { JwtRolesGuard } from './rbac.guard';
+import { RealtimeGateway } from './realtime.gateway';
 
 @Module({
   imports: [
@@ -55,6 +56,6 @@ import { JwtRolesGuard } from './rbac.guard';
     ]),
   ],
   controllers: [GatewayController],
-  providers: [MinioStorageService, JwtRolesGuard],
+  providers: [MinioStorageService, JwtRolesGuard, RealtimeGateway],
 })
 export class AppModule {}

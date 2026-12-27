@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { getRealtimeSocket } from "@/lib/socket";
+import { getRealtimeTokenAction } from "@/lib/notifications/actions";
 import {
   MessageSquare,
   Send,
@@ -645,8 +647,126 @@ export default function ChatClientView({
   };
 
   // ---------------------------------------------------------------------------
-  // Problème F : Zéro polling permanent — Uniquement écoute de reconnexion réseau
+  // Temps réel Socket.IO (API Gateway :4000) + repli reconnexion réseau
   // ---------------------------------------------------------------------------
+  const socketRef = useRef<any>(null);
+
+  useEffect(() => {
+    let active = true;
+    let cleanup: (() => void) | undefined;
+
+    getRealtimeTokenAction()
+      .then((token) => {
+        if (!active || !token) return;
+        const socket = getRealtimeSocket(token);
+        if (!socket) return;
+        socketRef.current = socket;
+
+        if (activeConvIdRef.current) {
+          socket.emit("conversation:join", { conversationId: activeConvIdRef.current });
+        }
+
+        const onNewMessage = (payload: { conversationId: string; message: ChatMessage }) => {
+          if (!payload?.message || !payload.conversationId) return;
+          if (payload.conversationId === activeConvIdRef.current) {
+            setMessages((prev) => {
+              if (prev.some((m) => m.id === payload.message.id)) return prev;
+              // Si c'est notre propre message, remplacer la bulle optimiste locale (évite le doublon)
+              if (payload.message.senderId === currentUser.id) {
+                const optimisticIdx = prev.findIndex(
+                  (m) =>
+                    m.senderId === currentUser.id &&
+                    (m.status === "sending" ||
+                      String(m.id).startsWith("temp-") ||
+                      String(m.id).startsWith("local-")) &&
+                    (m.content || "") === (payload.message.content || "")
+                );
+                if (optimisticIdx !== -1) {
+                  const next = [...prev];
+                  next[optimisticIdx] = {
+                    ...payload.message,
+                    sender: prev[optimisticIdx].sender || payload.message.sender,
+                    status: "sent",
+                    isSeen: prev[optimisticIdx].isSeen,
+                  };
+                  return next;
+                }
+                // Si le message optimiste a déjà été remplacé avec même contenu dans les 5 dernières secondes
+                const duplicateRecent = prev.some(
+                  (m) =>
+                    m.senderId === currentUser.id &&
+                    (m.content || "") === (payload.message.content || "") &&
+                    Math.abs(
+                      new Date(m.createdAt).getTime() -
+                        new Date(payload.message.createdAt).getTime()
+                    ) < 5000
+                );
+                if (duplicateRecent) return prev;
+              }
+              return [...prev, { ...payload.message, status: "read", isSeen: true }];
+            });
+            if (payload.message.senderId !== currentUser.id) {
+              markConversationAsReadAction(payload.conversationId).catch(() => {});
+            }
+            setTimeout(() => scrollToBottom(true), 20);
+          }
+          fetchUserConversationsAction().then((res) => {
+            if (res.success && res.data) setConversations(res.data);
+          });
+        };
+
+        const onMessageRead = (payload: { conversationId: string; userId: string }) => {
+          if (!payload?.conversationId || payload.userId === currentUser.id) return;
+          if (payload.conversationId === activeConvIdRef.current) {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.senderId === currentUser.id ? { ...m, isSeen: true, status: "read" } : m
+              )
+            );
+          }
+        };
+
+        const onConversationsUpdated = () => {
+          fetchUserConversationsAction().then((res) => {
+            if (res.success && res.data) setConversations(res.data);
+          });
+        };
+
+        const onConnect = () => {
+          if (activeConvIdRef.current) {
+            socket.emit("conversation:join", { conversationId: activeConvIdRef.current });
+          }
+        };
+
+        socket.on("connect", onConnect);
+        socket.on("message:new", onNewMessage);
+        socket.on("message:read", onMessageRead);
+        socket.on("conversations:updated", onConversationsUpdated);
+
+        cleanup = () => {
+          socket.off("connect", onConnect);
+          socket.off("message:new", onNewMessage);
+          socket.off("message:read", onMessageRead);
+          socket.off("conversations:updated", onConversationsUpdated);
+        };
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      cleanup?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    const socket = socketRef.current;
+    if (!socket || !activeConvId) return;
+    socket.emit("conversation:join", { conversationId: activeConvId });
+    return () => {
+      socket.emit("conversation:leave", { conversationId: activeConvId });
+    };
+  }, [activeConvId]);
+
   useEffect(() => {
     const handleOnlineRecovery = () => {
       fetchUserConversationsAction().then((res) => {

@@ -17,6 +17,10 @@ const FALLBACK_NOTIFICATIONS: AppNotification[] = [
   },
 ];
 
+export async function getRealtimeTokenAction(): Promise<string | null> {
+  return getAuthToken();
+}
+
 export async function fetchMyNotificationsAction(): Promise<{
   success: boolean;
   data: AppNotification[];

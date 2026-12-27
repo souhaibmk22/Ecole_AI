@@ -30,6 +30,7 @@ import {
 } from '@app/common';
 import { MinioStorageService } from './minio.service';
 import { JwtRolesGuard, Roles } from './rbac.guard';
+import { RealtimeGateway } from './realtime.gateway';
 
 @Controller()
 export class GatewayController {
@@ -40,13 +41,18 @@ export class GatewayController {
     @Inject(MICROSERVICE_TOKENS.SCOLARITE) private readonly scolariteClient: ClientProxy,
     @Inject(MICROSERVICE_TOKENS.PEDAGOGIE) private readonly pedagogieClient: ClientProxy,
     private readonly minioService: MinioStorageService,
+    private readonly realtime: RealtimeGateway,
   ) {}
 
   private async sendRpc<T = any>(client: ClientProxy, pattern: any, payload: any): Promise<T> {
     return firstValueFrom(
       client.send<T>(pattern, payload).pipe(
         catchError((err) => {
-          const status = err?.statusCode || err?.status || 500;
+          const rawStatus = err?.statusCode ?? err?.status;
+          const status =
+            typeof rawStatus === 'number' && rawStatus >= 100 && rawStatus <= 599
+              ? rawStatus
+              : 500;
           const message = err?.message || 'Erreur microservice interne';
           return throwError(() => new HttpException(message, status));
         }),
@@ -331,18 +337,20 @@ export class GatewayController {
   @UseGuards(JwtRolesGuard)
   @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
   @ApiOperation({ summary: 'F02.4 : Valider ou refuser une pièce justificative' })
-  reviewEnrollmentDocument(
+  async reviewEnrollmentDocument(
     @Param('id') id: string,
     @Param('docId') docId: string,
     @Body() body: any,
   ) {
-    return this.sendRpc(this.inscriptionClient, INSCRIPTION_PATTERNS.REVIEW_DOCUMENT, {
+    const res = await this.sendRpc(this.inscriptionClient, INSCRIPTION_PATTERNS.REVIEW_DOCUMENT, {
       enrollmentId: id,
       docId,
       status: body.status,
       rejectionReason: body.rejectionReason,
       actorId: body.actorId,
     });
+    this.realtime.emitNotificationRefresh('document_review', { enrollmentId: id, docId });
+    return res;
   }
 
   @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
@@ -729,10 +737,12 @@ export class GatewayController {
   @UseGuards(JwtRolesGuard)
   @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
   @ApiOperation({ summary: 'F13.13 : Détecter les échéances en retard et notifier parents + administration' })
-  checkOverduePayments(@Body() body: { actorId?: string }) {
-    return this.sendRpc(this.inscriptionClient, INSCRIPTION_PATTERNS.CHECK_OVERDUE_PAYMENTS, {
+  async checkOverduePayments(@Body() body: { actorId?: string }) {
+    const res = await this.sendRpc(this.inscriptionClient, INSCRIPTION_PATTERNS.CHECK_OVERDUE_PAYMENTS, {
       actorId: body?.actorId,
     });
+    this.realtime.emitNotificationRefresh('payment_overdue');
+    return res;
   }
 
   @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
@@ -873,14 +883,16 @@ export class GatewayController {
   @UseGuards(JwtRolesGuard)
   @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN', 'VIE_SCOLAIRE', 'PROF')
   @ApiOperation({ summary: 'F09.8 : Relancer les élèves n’ayant pas consulté la ressource pré-séance' })
-  notifyUnviewedStudents(
+  async notifyUnviewedStudents(
     @Param('id') id: string,
     @Body() body: { actorId?: string },
   ) {
-    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.NOTIFY_UNVIEWED_STUDENTS, {
+    const res = await this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.NOTIFY_UNVIEWED_STUDENTS, {
       materialId: id,
       actorId: body?.actorId,
     });
+    this.realtime.emitNotificationRefresh('pre_session_reminder', { materialId: id });
+    return res;
   }
 
   @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
@@ -1051,20 +1063,24 @@ export class GatewayController {
 
   @ApiTags('Messagerie Interne (MS-Pedagogie)')
   @Post('messages/conversations/:id/messages')
-  sendMessage(@Param('id') id: string, @Body() body: any) {
-    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.SEND_MESSAGE, {
+  async sendMessage(@Param('id') id: string, @Body() body: any) {
+    const msg = await this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.SEND_MESSAGE, {
       conversationId: id,
       ...body,
     });
+    this.realtime.emitNewMessage(id, msg);
+    return msg;
   }
 
   @ApiTags('Messagerie Interne (MS-Pedagogie)')
   @Post('messages/conversations/:id/read')
-  markConversationRead(@Param('id') id: string, @Body() body: { userId: string }) {
-    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.MARK_CONVERSATION_READ, {
+  async markConversationRead(@Param('id') id: string, @Body() body: { userId: string }) {
+    const res = await this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.MARK_CONVERSATION_READ, {
       conversationId: id,
       userId: body.userId,
     });
+    this.realtime.emitConversationRead(id, body.userId);
+    return res;
   }
 
   @ApiTags('Messagerie Interne (MS-Pedagogie)')

@@ -24,7 +24,9 @@ import {
   fetchMyNotificationsAction,
   markNotificationReadAction,
   markAllNotificationsReadAction,
+  getRealtimeTokenAction,
 } from "@/lib/notifications/actions";
+import { getRealtimeSocket } from "@/lib/socket";
 
 export default function NotificationBell() {
   const router = useRouter();
@@ -48,6 +50,33 @@ export default function NotificationBell() {
 
   useEffect(() => {
     loadNotifications();
+
+    let active = true;
+    let cleanup: (() => void) | undefined;
+
+    getRealtimeTokenAction()
+      .then((token) => {
+        if (!active || !token) return;
+        const socket = getRealtimeSocket(token);
+        if (!socket) return;
+
+        const onRefresh = () => {
+          loadNotifications();
+        };
+        socket.on("notification:new", onRefresh);
+        socket.on("notifications:refresh", onRefresh);
+
+        cleanup = () => {
+          socket.off("notification:new", onRefresh);
+          socket.off("notifications:refresh", onRefresh);
+        };
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      cleanup?.();
+    };
   }, []);
 
   // Fermer le panneau si clic à l'extérieur
