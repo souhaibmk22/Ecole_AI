@@ -27,9 +27,11 @@ import {
   Wallet,
   ShieldAlert,
   Trash2,
+  FileText,
 } from "lucide-react";
 import { Role, ROLE_LABEL } from "@/lib/types";
 import { formatDa } from "@/lib/api";
+import EnrollmentDocumentsPanel from "@/components/platform/EnrollmentDocumentsPanel";
 import {
   updateUserProfileAdminAction,
   resetUserPassword,
@@ -52,6 +54,8 @@ interface UserDetailClientViewProps {
   initialGrades: any;
   initialTeacherSubjects: any[];
   initialTab?: string;
+  token?: string | null;
+  actorId?: string;
 }
 
 const STATUS_STYLE: Record<string, string> = {
@@ -72,6 +76,8 @@ export default function UserDetailClientView({
   initialGrades,
   initialTeacherSubjects,
   initialTab = "profil",
+  token,
+  actorId,
 }: UserDetailClientViewProps) {
   const router = useRouter();
   const [user, setUser] = useState<any>(initialUser);
@@ -292,6 +298,7 @@ export default function UserDetailClientView({
     { id: "pedagogie", label: isProf ? "Matières" : "Notes & Devoirs", icon: Award, show: isStudent || isProf },
     { id: "famille", label: isParent ? "Enfants rattachés" : "Parents rattachés", icon: Users, show: isStudent || isParent },
     { id: "inscriptions", label: "Inscriptions & F02.6", icon: Wallet, show: isStudent && canViewFinance },
+    { id: "documents", label: "Documents (F02.4)", icon: FileText, show: isStudent && canViewFinance },
   ];
 
   const gradesList: any[] = Array.isArray(initialGrades?.submissions)
@@ -1021,6 +1028,37 @@ export default function UserDetailClientView({
                 );
               })}
             </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== ONGLET DOCUMENTS (F02.4) ==================== */}
+      {activeTab === "documents" && isStudent && canViewFinance && (
+        <div className="bg-white rounded-3xl p-6 sm:p-7 border border-navy/10 shadow-sm space-y-5">
+          <div>
+            <h2 className="text-lg font-black text-navy flex items-center gap-2">
+              <FileText className="w-5 h-5 text-turquoise" />
+              Dossier Administratif Permanent (F02.4)
+            </h2>
+            <p className="text-xs text-navy/60 mt-0.5">
+              Pièces d&apos;identité et de scolarité déposées <strong>une seule fois</strong> pour {fullName} (certificat de scolarité, extrait de naissance, photo). Les reçus de paiement sont gérés par inscription dans la caisse.
+            </p>
+          </div>
+
+          {initialEnrollments.length === 0 ? (
+            <p className="text-xs text-navy/50 py-6 text-center">
+              Aucune inscription enregistrée pour cet élève.
+            </p>
+          ) : (
+            <EnrollmentDocumentsPanel
+              enrollmentId={initialEnrollments[0].id}
+              initialDocuments={initialEnrollments.flatMap((e: any) => e.documents || [])}
+              token={token}
+              actorId={actorId}
+              canUpload={false}
+              canReview={true}
+              mode="identity"
+            />
           )}
         </div>
       )}

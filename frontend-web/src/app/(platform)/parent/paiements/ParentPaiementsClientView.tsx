@@ -462,6 +462,7 @@ export default function ParentPaiementsClientView({
                     actorId={parentId}
                     canUpload={true}
                     canReview={false}
+                    mode="payment"
                     onChanged={() => loadChildAccess(selectedChildId)}
                   />
                 </div>

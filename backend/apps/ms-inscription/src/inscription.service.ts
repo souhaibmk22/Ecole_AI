@@ -45,6 +45,26 @@ export class InscriptionService {
       throw new RpcException({ statusCode: 404, message: 'Aucune offre valide trouvée' });
     }
 
+    // Anti-doublon : bloquer si l'élève a déjà une inscription en attente pour la même offre
+    if (this.prisma.enrollment?.findFirst) {
+      const existingPending = await this.prisma.enrollment.findFirst({
+        where: {
+          studentId: dto.studentId,
+          inscriptionStatus: {
+            in: [InscriptionStatus.EN_ATTENTE_PAIEMENT, InscriptionStatus.EN_ATTENTE_VALIDATION],
+          },
+          items: { some: { offerId: { in: dto.offerIds } } },
+        },
+        select: { reference: true },
+      });
+      if (existingPending) {
+        throw new RpcException({
+          statusCode: 409,
+          message: `Une inscription en attente (${existingPending.reference}) existe déjà pour cette offre.`,
+        });
+      }
+    }
+
     const totalAmountDa = calculateCartTotalDa(
       offers.map((o) => ({ priceDa: o.priceDa, quantity: 1 })),
     );
@@ -290,8 +310,130 @@ export class InscriptionService {
         },
       },
     });
+
+    // F02.7 : Notification automatique au parent & à l'élève
+    await this.notifyStudentAndParents(
+      doc.enrollment.studentId,
+      dto.status === 'VALIDE' ? 'DOCUMENT_VALIDATED' : 'DOCUMENT_REJECTED',
+      dto.status === 'VALIDE'
+        ? `Pièce validée : ${doc.docType}`
+        : `Pièce refusée : ${doc.docType}`,
+      dto.status === 'VALIDE'
+        ? `Votre pièce justificative "${doc.fileName}" a été validée par l'administration.`
+        : `Votre pièce "${doc.fileName}" a été refusée. Motif : ${updated.rejectionReason}. Merci de la remplacer.`,
+      '/parent/paiements',
+    );
+
     await this.cache?.invalidatePrefix('finances:');
     return updated;
+  }
+
+  /**
+   * Helper F02.7 / F13.13 : notifier un élève et ses parents liés
+   */
+  private async notifyStudentAndParents(
+    studentId: string,
+    type: string,
+    title: string,
+    message: string,
+    parentLinkUrl = '/parent/paiements',
+  ) {
+    try {
+      const links = this.prisma.parentStudent?.findMany
+        ? await this.prisma.parentStudent.findMany({
+            where: { studentId },
+            select: { parentId: true },
+          })
+        : [];
+      const recipients = new Set<string>([studentId, ...links.map((l) => l.parentId)]);
+      if (this.prisma.notification?.createMany) {
+        await this.prisma.notification.createMany({
+          data: Array.from(recipients).map((userId) => ({
+            userId,
+            type,
+            title,
+            message,
+            linkUrl: userId === studentId ? '/etudiant/cours' : parentLinkUrl,
+          })),
+        });
+      }
+    } catch {
+      // Ne bloque jamais le workflow métier principal
+    }
+  }
+
+  /**
+   * F13.13 : Détecter les échéances en retard, passer en EN_RETARD et notifier parents + administration
+   */
+  async checkOverduePayments(actorId?: string) {
+    const now = new Date();
+    const overdue = await this.prisma.paymentSchedule.findMany({
+      where: {
+        status: PaymentStatus.EN_ATTENTE,
+        dueDate: { lt: now },
+      },
+      include: {
+        enrollment: {
+          select: {
+            id: true,
+            reference: true,
+            studentId: true,
+            student: { select: { firstName: true, lastName: true } },
+          },
+        },
+      },
+    });
+
+    if (overdue.length === 0) {
+      return { updatedCount: 0, notifiedCount: 0 };
+    }
+
+    await this.prisma.paymentSchedule.updateMany({
+      where: { id: { in: overdue.map((o) => o.id) } },
+      data: { status: PaymentStatus.EN_RETARD },
+    });
+
+    let notifiedCount = 0;
+    for (const sched of overdue) {
+      const studentName = `${sched.enrollment.student?.firstName || ''} ${sched.enrollment.student?.lastName || ''}`.trim() || 'l’élève';
+      await this.notifyStudentAndParents(
+        sched.enrollment.studentId,
+        'PAYMENT_OVERDUE',
+        `Paiement en retard (${sched.enrollment.reference})`,
+        `La tranche n°${sched.installmentNum} (${sched.amountDa} DA) pour ${studentName} est arrivée à échéance le ${sched.dueDate.toLocaleDateString('fr-DZ')}.`,
+        '/parent/paiements',
+      );
+      notifiedCount += 1;
+    }
+
+    // Notifier aussi les comptes ADMIN / DIRECTION
+    const staff = await this.prisma.profile.findMany({
+      where: { role: { in: ['ADMIN', 'DIRECTION', 'SUPER_ADMIN'] as any } },
+      select: { id: true },
+    });
+    if (staff.length > 0 && this.prisma.notification?.createMany) {
+      await this.prisma.notification.createMany({
+        data: staff.map((s) => ({
+          userId: s.id,
+          type: 'PAYMENT_OVERDUE',
+          title: `${overdue.length} échéance(s) passée(s) en retard`,
+          message: `Vérification automatique effectuée : ${overdue.length} échéance(s) de paiement sont désormais en retard.`,
+          linkUrl: '/admin/caisse',
+        })),
+      });
+    }
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: actorId || null,
+        action: 'OVERDUE_PAYMENTS_CHECKED',
+        targetResource: 'payment_schedules',
+        details: { updatedCount: overdue.length },
+      },
+    });
+
+    await this.cache?.invalidatePrefix('finances:');
+    return { updatedCount: overdue.length, notifiedCount };
   }
 
   /**
@@ -441,6 +583,15 @@ export class InscriptionService {
         payments: true,
       },
     });
+
+    // F02.7 : Notification automatique lors d'un changement de statut d'inscription / accès
+    await this.notifyStudentAndParents(
+      updated.studentId,
+      'ENROLLMENT_STATUS_CHANGED',
+      `Inscription ${updated.reference} : ${isValidated ? 'Validée' : 'Mise à jour'}`,
+      `Le statut d'accès de votre dossier est désormais : ${dto.accessStatus.replace(/_/g, ' ')}.${dto.note ? ` Note : ${dto.note}` : ''}`,
+      '/parent/paiements',
+    );
 
     await this.prisma.auditLog.create({
       data: {

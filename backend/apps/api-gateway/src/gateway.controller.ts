@@ -725,6 +725,17 @@ export class GatewayController {
   }
 
   @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
+  @Post('finances/check-overdue')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  @ApiOperation({ summary: 'F13.13 : Détecter les échéances en retard et notifier parents + administration' })
+  checkOverduePayments(@Body() body: { actorId?: string }) {
+    return this.sendRpc(this.inscriptionClient, INSCRIPTION_PATTERNS.CHECK_OVERDUE_PAYMENTS, {
+      actorId: body?.actorId,
+    });
+  }
+
+  @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
   @Get('enrollments/:id/receipt')
   @ApiOperation({ summary: 'Données complètes d’une facture / reçu officiel en Dinars (DA)' })
   getReceiptDetails(@Param('id') id: string) {

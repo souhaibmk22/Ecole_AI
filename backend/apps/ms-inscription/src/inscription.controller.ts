@@ -72,6 +72,11 @@ export class InscriptionController {
     return this.inscriptionService.getFinancesSummary(payload || {});
   }
 
+  @MessagePattern(INSCRIPTION_PATTERNS.CHECK_OVERDUE_PAYMENTS)
+  checkOverduePayments(@Payload() payload: { actorId?: string }) {
+    return this.inscriptionService.checkOverduePayments(payload?.actorId);
+  }
+
   @MessagePattern(INSCRIPTION_PATTERNS.GET_RECEIPT_DETAILS)
   getReceiptDetails(@Payload() payload: { enrollmentId: string }) {
     return this.inscriptionService.getReceiptDetails(payload.enrollmentId);

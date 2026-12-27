@@ -83,6 +83,8 @@ export default async function AdminUserDetailPage({
       initialGrades={grades}
       initialTeacherSubjects={Array.isArray(teacherSubjects) ? teacherSubjects : []}
       initialTab={tab || "profil"}
+      token={token}
+      actorId={callerProfile?.id || ""}
     />
   );
 }

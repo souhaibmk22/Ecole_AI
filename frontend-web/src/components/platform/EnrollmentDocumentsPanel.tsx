@@ -45,6 +45,8 @@ interface EnrollmentDocumentsPanelProps {
   actorId?: string;
   canUpload?: boolean;
   canReview?: boolean;
+  mode?: "all" | "identity" | "payment";
+  title?: string;
   onChanged?: () => void;
 }
 
@@ -102,11 +104,26 @@ export default function EnrollmentDocumentsPanel({
   actorId,
   canUpload = false,
   canReview = false,
+  mode = "all",
+  title,
   onChanged,
 }: EnrollmentDocumentsPanelProps) {
+  const allowedDocTypes = DOC_TYPES.filter((d) => {
+    if (mode === "identity") return d.value !== "recu_paiement";
+    if (mode === "payment") return d.value === "recu_paiement";
+    return true;
+  });
+  const panelTitle =
+    title ||
+    (mode === "identity"
+      ? "Dossier administratif (une seule fois)"
+      : mode === "payment"
+      ? "Justificatif de paiement / Reçu"
+      : "Dossier administratif (F02.4)");
+
   const [docs, setDocs] = useState<EnrollmentDocItem[]>(initialDocuments);
   const [loadingDocs, setLoadingDocs] = useState(false);
-  const [docType, setDocType] = useState("certificat_scolarite");
+  const [docType, setDocType] = useState(allowedDocTypes[0]?.value || "certificat_scolarite");
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
   const [uploadingFileName, setUploadingFileName] = useState<string>("");
@@ -225,6 +242,11 @@ export default function EnrollmentDocumentsPanel({
   };
 
   const getTypeLabel = (t: string) => DOC_TYPES.find((d) => d.value === t)?.label || t;
+  const visibleDocs = docs.filter((d) => {
+    if (mode === "identity") return d.docType !== "recu_paiement";
+    if (mode === "payment") return d.docType === "recu_paiement";
+    return true;
+  });
 
   return (
     <div className="rounded-2xl border border-navy/10 bg-slate-50/70 p-4 space-y-3">
@@ -232,10 +254,10 @@ export default function EnrollmentDocumentsPanel({
         <div className="flex items-center gap-2">
           <FileText className="w-4 h-4 text-turquoise" />
           <span className="text-xs font-black text-navy uppercase tracking-wide">
-            Dossier administratif (F02.4)
+            {panelTitle}
           </span>
           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-navy/10 text-navy/70">
-            {docs.length} pièce{docs.length > 1 ? "s" : ""}
+            {visibleDocs.length} pièce{visibleDocs.length > 1 ? "s" : ""}
           </span>
           {loadingDocs && <Loader2 className="w-3.5 h-3.5 animate-spin text-turquoise" />}
         </div>
@@ -297,7 +319,7 @@ export default function EnrollmentDocumentsPanel({
             onChange={(e) => setDocType(e.target.value)}
             className="px-3 py-2 rounded-lg bg-blue-vlight/60 border border-navy/10 text-xs font-bold text-navy outline-none cursor-pointer"
           >
-            {DOC_TYPES.map((d) => (
+            {allowedDocTypes.map((d) => (
               <option key={d.value} value={d.value}>
                 {d.label}
               </option>
@@ -326,13 +348,15 @@ export default function EnrollmentDocumentsPanel({
         </div>
       )}
 
-      {docs.length === 0 ? (
+      {visibleDocs.length === 0 ? (
         <p className="text-[11px] text-navy/50 italic py-1">
-          Aucune pièce justificative déposée pour ce dossier.
+          {mode === "payment"
+            ? "Aucun reçu de paiement déposé pour cette inscription."
+            : "Aucune pièce justificative déposée pour ce dossier."}
         </p>
       ) : (
         <div className="space-y-2">
-          {docs.map((doc) => {
+          {visibleDocs.map((doc) => {
             const effectiveStatus = doc.status || (doc.verified ? "VALIDE" : "EN_ATTENTE");
             const badge = STATUS_BADGE[effectiveStatus] || STATUS_BADGE.EN_ATTENTE;
             const fileUrl = resolveStorageUrl(doc.fileKey);

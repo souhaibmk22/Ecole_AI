@@ -256,6 +256,54 @@ export class PedagogieService {
     });
 
     await this.cache?.invalidatePrefix('pedagogie:materials:');
+
+    // F07.9 : Notification automatique si la ressource est taguée pré-séance (classe inversée)
+    if (created.isPreSession) {
+      try {
+        let studentIds: string[] = [];
+        if (created.classGroupId) {
+          const enrollments = await this.prisma.enrollment.findMany({
+            where: { classGroupId: created.classGroupId },
+            select: { studentId: true },
+          });
+          studentIds = Array.from(new Set(enrollments.map((e) => e.studentId)));
+        } else if (created.subject?.levelCode) {
+          const studs = await this.prisma.profile.findMany({
+            where: { role: 'ETUDIANT' as any, levelCode: created.subject.levelCode },
+            select: { id: true },
+          });
+          studentIds = studs.map((s) => s.id);
+        }
+
+        if (studentIds.length > 0 && this.prisma.notification?.createMany) {
+          const links = await this.prisma.parentStudent.findMany({
+            where: { studentId: { in: studentIds } },
+            select: { parentId: true },
+          });
+          const notifRows: any[] = studentIds.map((uid) => ({
+            userId: uid,
+            type: 'PRE_SESSION_PUBLISHED',
+            title: 'Nouvelle ressource pré-séance',
+            message: `"${created.title}" (${created.subject?.name || 'Cours'}) est disponible. Consultez-la avant la prochaine séance !`,
+            linkUrl: '/etudiant/cours',
+          }));
+          const parentSet = new Set(links.map((l) => l.parentId));
+          for (const pid of parentSet) {
+            notifRows.push({
+              userId: pid,
+              type: 'PRE_SESSION_PUBLISHED',
+              title: 'Classe inversée — Ressource publiée',
+              message: `Une ressource pré-séance "${created.title}" (${created.subject?.name || 'Cours'}) a été ajoutée pour votre enfant.`,
+              linkUrl: '/parent/cours',
+            });
+          }
+          await this.prisma.notification.createMany({ data: notifRows });
+        }
+      } catch {
+        // Ne bloque jamais la publication du support
+      }
+    }
+
     return created;
   }
 

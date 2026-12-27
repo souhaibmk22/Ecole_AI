@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   BarChart3,
@@ -10,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CreditCard,
+  FileText,
   Loader2,
   Printer,
   RefreshCw,
@@ -109,6 +111,32 @@ export default function AdminCaisseClientView({
     }
   }, [canViewGlobalFinance, tab, overduePage, token]);
 
+  const [checkingOverdue, setCheckingOverdue] = useState(false);
+
+  const handleCheckOverdue = async () => {
+    setCheckingOverdue(true);
+    try {
+      const res = await gatewayFetch<{ updatedCount: number; notifiedCount: number }>(
+        "/finances/check-overdue",
+        {
+          method: "POST",
+          token,
+          body: JSON.stringify({ actorId: adminId }),
+        }
+      );
+      showToast(
+        res.updatedCount > 0
+          ? `${res.updatedCount} échéance(s) passée(s) en retard — ${res.notifiedCount} famille(s) notifiée(s).`
+          : "Aucune nouvelle échéance en retard."
+      );
+      await refreshAll();
+    } catch (err: any) {
+      showToast(err?.message || "Erreur lors de la vérification des retards.");
+    } finally {
+      setCheckingOverdue(false);
+    }
+  };
+
   const handleAccessStatusChange = async (enrollmentId: string, accessStatus: AccessStatus) => {
     setBusyId(enrollmentId);
     try {
@@ -201,14 +229,29 @@ export default function AdminCaisseClientView({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => refreshAll()}
-          className="inline-flex items-center gap-2 rounded-2xl bg-white border border-navy/10 hover:bg-slate-50 px-4 py-3 text-xs font-bold text-navy cursor-pointer self-start md:self-auto"
-        >
-          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-          <span>Actualiser</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+          <button
+            type="button"
+            disabled={checkingOverdue}
+            onClick={handleCheckOverdue}
+            className="inline-flex items-center gap-2 rounded-2xl bg-amber-50 hover:bg-amber-100 border border-amber-200 px-4 py-3 text-xs font-black text-amber-900 cursor-pointer disabled:opacity-50"
+          >
+            {checkingOverdue ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-amber-600" />
+            )}
+            <span>Vérifier retards (F13.13)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => refreshAll()}
+            className="inline-flex items-center gap-2 rounded-2xl bg-white border border-navy/10 hover:bg-slate-50 px-4 py-3 text-xs font-bold text-navy cursor-pointer"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+            <span>Actualiser</span>
+          </button>
+        </div>
       </div>
 
       {/* Onglets */}
@@ -452,15 +495,64 @@ export default function AdminCaisseClientView({
                       })}
                     </div>
 
-                    <EnrollmentDocumentsPanel
-                      enrollmentId={enr.id}
-                      initialDocuments={enr.documents || []}
-                      token={token}
-                      actorId={adminId}
-                      canUpload={false}
-                      canReview={true}
-                      onChanged={() => refreshAll()}
-                    />
+                    {(() => {
+                      const identityDocs = (Array.isArray(enr.documents) ? enr.documents : []).filter(
+                        (d: any) => d.docType !== "recu_paiement"
+                      );
+                      const validCount = identityDocs.filter((d: any) => d.status === "VALIDE" || d.verified).length;
+                      const pendingCount = identityDocs.filter((d: any) => (d.status || (d.verified ? "VALIDE" : "EN_ATTENTE")) === "EN_ATTENTE").length;
+                      const refusedCount = identityDocs.filter((d: any) => d.status === "REFUSE").length;
+                      return (
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-navy/10 bg-slate-50/70 px-4 py-2.5 text-xs">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <FileText className="w-4 h-4 text-turquoise" />
+                              <span className="font-black text-navy">Dossier permanent :</span>
+                              {identityDocs.length === 0 ? (
+                                <span className="text-navy/50 font-semibold">Aucune pièce déposée</span>
+                              ) : (
+                                <>
+                                  {validCount > 0 && (
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                      {validCount} validée{validCount > 1 ? "s" : ""}
+                                    </span>
+                                  )}
+                                  {pendingCount > 0 && (
+                                    <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                      {pendingCount} en attente
+                                    </span>
+                                  )}
+                                  {refusedCount > 0 && (
+                                    <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-bold">
+                                      {refusedCount} refusée{refusedCount > 1 ? "s" : ""}
+                                    </span>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                            {enr.studentId && (
+                              <Link
+                                href={`/admin/utilisateurs/${encodeURIComponent(enr.studentId)}?tab=documents`}
+                                className="text-[11px] font-black text-teal-dark hover:underline whitespace-nowrap"
+                              >
+                                Voir dans le dossier élève &rarr;
+                              </Link>
+                            )}
+                          </div>
+
+                          <EnrollmentDocumentsPanel
+                            enrollmentId={enr.id}
+                            initialDocuments={enr.documents || []}
+                            token={token}
+                            actorId={adminId}
+                            canUpload={false}
+                            canReview={true}
+                            mode="payment"
+                            onChanged={() => refreshAll()}
+                          />
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })}

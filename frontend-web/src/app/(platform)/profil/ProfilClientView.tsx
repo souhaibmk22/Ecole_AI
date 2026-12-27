@@ -1,12 +1,28 @@
 "use client";
 
 import { useState } from "react";
-import { User, KeyRound, Lock, CheckCircle2, Loader2, Shield } from "lucide-react";
+import { User, KeyRound, Lock, CheckCircle2, Loader2, Shield, FileText } from "lucide-react";
 import { Profile, ROLE_LABEL } from "@/lib/types";
+import EnrollmentDocumentsPanel from "@/components/platform/EnrollmentDocumentsPanel";
 import { updateMyProfileAction, changeMyPasswordAction } from "./actions";
 
-export default function ProfilClientView({ profile }: { profile: Profile }) {
+interface DossierEnrollmentEntry {
+  studentId: string;
+  studentName: string;
+  enrollment: any;
+}
+
+export default function ProfilClientView({
+  profile,
+  token,
+  dossierEntries = [],
+}: {
+  profile: Profile;
+  token?: string | null;
+  dossierEntries?: DossierEnrollmentEntry[];
+}) {
   const isStudent = profile.role === "ETUDIANT";
+  const isParent = profile.role === "PARENT";
 
   const [firstName, setFirstName] = useState(profile.firstName || "");
   const [lastName, setLastName] = useState(profile.lastName || "");
@@ -245,6 +261,56 @@ export default function ProfilClientView({ profile }: { profile: Profile }) {
           </button>
         </form>
       </div>
+
+      {/* Mon Dossier Administratif (F02.4) pour Élève & Parent */}
+      {(isStudent || isParent) && (
+        <div className="bg-white rounded-3xl p-6 sm:p-7 border border-navy/10 shadow-sm space-y-5">
+          <div>
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-50 text-teal-dark text-[10px] font-black uppercase tracking-wider mb-2 border border-teal-200/60">
+              <FileText className="w-3.5 h-3.5 text-turquoise" />
+              Dossier Administratif (F02.4)
+            </div>
+            <h2 className="text-xl font-black text-navy">
+              {isParent ? "Dossier administratif de mes enfants" : "Mon Dossier Administratif"}
+            </h2>
+            <p className="text-xs text-navy/60 mt-1">
+              Déposez et suivez la validation de vos pièces justificatives (certificat de scolarité, extrait de naissance, photo d&apos;identité, reçu).
+            </p>
+          </div>
+
+          {dossierEntries.length === 0 ? (
+            <p className="text-xs text-navy/50 bg-slate-50 border border-dashed border-navy/15 rounded-2xl p-6 text-center">
+              Aucune inscription active trouvée pour déposer des pièces justificatives.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {Array.from(
+                dossierEntries.reduce((map, entry) => {
+                  if (!map.has(entry.studentId)) {
+                    map.set(entry.studentId, entry);
+                  }
+                  return map;
+                }, new Map<string, DossierEnrollmentEntry>()).values()
+              ).map((entry) => (
+                <div key={entry.studentId} className="space-y-2">
+                  {isParent && (
+                    <div className="text-xs font-black text-navy">{entry.studentName}</div>
+                  )}
+                  <EnrollmentDocumentsPanel
+                    enrollmentId={entry.enrollment.id}
+                    initialDocuments={entry.enrollment.documents || []}
+                    token={token}
+                    actorId={profile.id}
+                    canUpload={true}
+                    canReview={false}
+                    mode="identity"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

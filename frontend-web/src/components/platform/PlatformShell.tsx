@@ -431,7 +431,7 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
             className="flex items-center gap-3 px-4 py-2.5 rounded-xl text-xs font-semibold text-white/70 hover:text-white hover:bg-white/5 transition-colors"
           >
             <UserCircle className="w-4 h-4 text-sky-300" />
-            <span>Mon Profil &amp; Mot de passe</span>
+            <span>Mon Profil</span>
           </Link>
 
           <Link
