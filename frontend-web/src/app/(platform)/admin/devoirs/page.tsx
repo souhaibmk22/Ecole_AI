@@ -59,7 +59,7 @@ export default async function AdminDevoirsPage() {
       teacher={activeProfile}
       assignedSubjects={assignedSubjects}
       initialAssignments={initialAssignments}
-      allClasses={allClasses.map((c) => ({ id: c.id, name: c.name }))}
+      allClasses={allClasses.map((c: any) => ({ id: c.id, name: c.name, levelCode: c.levelCode || null }))}
       allTeachers={allTeachers}
     />
   );

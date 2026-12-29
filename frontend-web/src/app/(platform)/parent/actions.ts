@@ -290,6 +290,23 @@ export async function fetchChildNotesAction(childId: string) {
   };
 }
 
+export async function fetchChildEvaluationReportsAction(childId: string) {
+  const token = await getAuthToken();
+  if (!isRealId(childId)) return { success: true, reports: [] as any[] };
+  try {
+    const reports = await gatewayFetch<any[]>(
+      `/pedagogie/students/${encodeURIComponent(childId)}/reports`,
+      { token, timeoutMs: 3500 }
+    );
+    return {
+      success: true,
+      reports: Array.isArray(reports) ? reports : [],
+    };
+  } catch {
+    return { success: false, reports: [] as any[] };
+  }
+}
+
 export async function fetchStudentOfferSummaryAction(studentId: string) {
   const token = await getAuthToken();
   if (!isRealId(studentId)) {

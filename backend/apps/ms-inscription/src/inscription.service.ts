@@ -1,5 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { RpcException } from '@nestjs/microservices';
+import * as nodemailer from 'nodemailer';
 import {
   PrismaService,
   RedisCacheService,
@@ -496,6 +497,124 @@ export class InscriptionService {
     }
 
     await this.cache?.invalidatePrefix('finances:');
+    void this.sendPaymentSynthesisEmail(schedule.enrollmentId, updated);
+    return updated;
+  }
+
+  /**
+   * Synthèse automatique par email après validation d'un paiement (Mailtrap / SMTP)
+   */
+  private async sendPaymentSynthesisEmail(enrollmentId: string, schedule: any) {
+    const smtpHost = process.env.SMTP_HOST;
+    const smtpUser = process.env.SMTP_USER;
+    const smtpPass = process.env.SMTP_PASS;
+    if (!smtpHost || !smtpUser || !smtpPass) return;
+
+    try {
+      const enrollment = await this.prisma.enrollment.findUnique({
+        where: { id: enrollmentId },
+        include: {
+          student: { select: { firstName: true, lastName: true, email: true } },
+          parent: { select: { firstName: true, lastName: true, email: true } },
+          items: { include: { offer: { select: { title: true } } } },
+          payments: true,
+        },
+      });
+      if (!enrollment) return;
+
+      const recipients = Array.from(
+        new Set(
+          [enrollment.parent?.email, enrollment.student?.email]
+            .filter((e): e is string => !!e && e.includes('@'))
+        ),
+      );
+      if (recipients.length === 0) return;
+
+      const discount = enrollment.discountAmountDa || 0;
+      const netTotal = Math.max(0, enrollment.totalAmountDa - discount);
+      const totalPaid = enrollment.payments
+        .filter((p) => p.status === PaymentStatus.PAYE)
+        .reduce((sum, p) => sum + p.amountDa, 0);
+      const remaining = Math.max(0, netTotal - totalPaid);
+      const offersList =
+        enrollment.items.map((it) => it.offer?.title).filter(Boolean).join(', ') || 'Formation';
+      const studentName = `${enrollment.student?.firstName || ''} ${enrollment.student?.lastName || ''}`.trim();
+      const smtpPort = Number(process.env.SMTP_PORT || 2525);
+      const fromAddr = process.env.SMTP_FROM || 'École SoutienPlus <no-reply@ecole-ai.dz>';
+
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpPort === 465,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+
+      await transporter.sendMail({
+        from: fromAddr,
+        to: recipients.join(', '),
+        subject: `Confirmation de paiement — ${enrollment.reference} (${schedule.receiptNumber || 'Reçu'})`,
+        text: [
+          `Bonjour,`,
+          ``,
+          `Nous confirmons la réception de votre paiement pour l'inscription ${enrollment.reference} de ${studentName}.`,
+          `Offre(s) : ${offersList}`,
+          `Montant de cette échéance : ${schedule.amountDa.toLocaleString('fr-FR')} DA`,
+          `Sous-total : ${enrollment.totalAmountDa.toLocaleString('fr-FR')} DA`,
+          discount > 0
+            ? `Remise accordée : -${discount.toLocaleString('fr-FR')} DA${enrollment.discountReason ? ` (${enrollment.discountReason})` : ''}`
+            : null,
+          `Net à payer : ${netTotal.toLocaleString('fr-FR')} DA`,
+          `Total payé : ${totalPaid.toLocaleString('fr-FR')} DA`,
+          `Reste à payer : ${remaining.toLocaleString('fr-FR')} DA`,
+          `Reçu : ${schedule.receiptNumber || '—'}`,
+          `Mode : ${schedule.method || '—'}`,
+          ``,
+          `Merci de votre confiance — École SoutienPlus`,
+        ]
+          .filter((l) => l !== null)
+          .join('\n'),
+      });
+    } catch (err) {
+      console.warn('Payment synthesis email skipped/failed:', (err as any)?.message);
+    }
+  }
+
+  /**
+   * Appliquer / modifier une réduction (remise) en DA sur une inscription
+   */
+  async updateDiscount(dto: {
+    enrollmentId: string;
+    discountAmountDa: number;
+    discountReason?: string | null;
+    adminId?: string;
+  }) {
+    const enrollment = await this.prisma.enrollment.findUnique({
+      where: { id: dto.enrollmentId },
+    });
+    if (!enrollment) {
+      throw new RpcException({ statusCode: 404, message: 'Inscription introuvable' });
+    }
+    const cleanDiscount = Math.max(0, Math.min(Math.round(dto.discountAmountDa || 0), enrollment.totalAmountDa));
+    const updated = await this.prisma.enrollment.update({
+      where: { id: dto.enrollmentId },
+      data: {
+        discountAmountDa: cleanDiscount,
+        discountReason: cleanDiscount > 0 ? dto.discountReason || null : null,
+      },
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: dto.adminId || null,
+        action: 'ENROLLMENT_DISCOUNT_UPDATED',
+        targetResource: enrollment.reference,
+        details: {
+          discountAmountDa: cleanDiscount,
+          discountReason: updated.discountReason,
+          netTotalDa: Math.max(0, enrollment.totalAmountDa - cleanDiscount),
+        },
+      },
+    });
+    await this.cache?.invalidatePrefix('finances:');
     return updated;
   }
 
@@ -546,6 +665,9 @@ export class InscriptionService {
     });
 
     await this.cache?.invalidatePrefix('finances:');
+    if (isPaid) {
+      void this.sendPaymentSynthesisEmail(schedule.enrollmentId, updated);
+    }
     return updated;
   }
 
@@ -876,7 +998,9 @@ export class InscriptionService {
     const paidDa = enrollment.payments
       .filter((p) => p.status === PaymentStatus.PAYE)
       .reduce((acc, p) => acc + p.amountDa, 0);
-    const remainingDa = Math.max(0, enrollment.totalAmountDa - paidDa);
+    const discountAmountDa = enrollment.discountAmountDa || 0;
+    const netTotalDa = Math.max(0, enrollment.totalAmountDa - discountAmountDa);
+    const remainingDa = Math.max(0, netTotalDa - paidDa);
 
     return {
       school: {
@@ -887,6 +1011,9 @@ export class InscriptionService {
       },
       issuedAt: new Date().toISOString(),
       enrollment,
+      discountAmountDa,
+      discountReason: enrollment.discountReason || null,
+      netTotalDa,
       paidDa,
       remainingDa,
     };

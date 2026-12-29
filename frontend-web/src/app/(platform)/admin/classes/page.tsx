@@ -75,6 +75,7 @@ export default async function ClassesPage() {
           initialEnrollments={enrollments}
           availableTeachers={teachers}
           availableStudents={students}
+          token={token}
         />
       );
     }

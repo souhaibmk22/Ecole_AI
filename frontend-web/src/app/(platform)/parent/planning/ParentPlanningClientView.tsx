@@ -171,9 +171,11 @@ export default function ParentPlanningClientView({
     return true;
   });
 
-  const [planningTab, setPlanningTab] = useState<"courses" | "meetings">("courses");
+  const [planningTab, setPlanningTab] = useState<"courses" | "presences" | "meetings" | "history">("courses");
+  const [presenceStatusFilter, setPresenceStatusFilter] = useState<"ALL" | "PRESENT" | "RETARD" | "ABSENT">("ALL");
+  const [historySearch, setHistorySearch] = useState("");
 
-  const handleSelectPlanningTab = (tab: "courses" | "meetings") => {
+  const handleSelectPlanningTab = (tab: "courses" | "presences" | "meetings" | "history") => {
     setPlanningTab(tab);
     if (typeof window !== "undefined") {
       try {
@@ -189,16 +191,62 @@ export default function ParentPlanningClientView({
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const urlTab = params.get("tab");
-      if (urlTab === "meetings" || urlTab === "courses") {
+      if (urlTab === "meetings" || urlTab === "courses" || urlTab === "presences" || urlTab === "history") {
         setPlanningTab(urlTab);
       } else {
         const saved = localStorage.getItem("parent_planning_tab");
-        if (saved === "meetings" || saved === "courses") {
-          setPlanningTab(saved as "courses" | "meetings");
+        if (saved === "meetings" || saved === "courses" || saved === "presences" || saved === "history") {
+          setPlanningTab(saved as "courses" | "presences" | "meetings" | "history");
         }
       }
     }
   }, []);
+
+  const pastHistorySessions = useMemo(() => {
+    const nowMs = Date.now();
+    return sessions
+      .filter((s) => s.status === "ENDED" || (s.endTime && new Date(s.endTime).getTime() < nowMs))
+      .filter((s) => {
+        if (!historySearch.trim()) return true;
+        const q = historySearch.toLowerCase();
+        return (
+          (s.title || "").toLowerCase().includes(q) ||
+          (s.subject?.name || "").toLowerCase().includes(q) ||
+          `${s.teacher?.firstName || ""} ${s.teacher?.lastName || ""}`.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => new Date(b.startTime || 0).getTime() - new Date(a.startTime || 0).getTime());
+  }, [sessions, historySearch]);
+
+  const childPresenceRows = useMemo(() => {
+    return sessions
+      .filter((s) => s.attendance)
+      .map((s) => {
+        const rawStatus =
+          s.attendance?.status ||
+          (s.attendance?.present ? "PRESENT" : "ABSENT");
+        return {
+          id: s.id,
+          sessionTitle: s.title || "Séance",
+          subjectName: s.subject?.name || "—",
+          className: className || s.subject?.className || "—",
+          personName: `${activeChild?.firstName || ""} ${activeChild?.lastName || ""}`.trim(),
+          teacherName: s.teacher
+            ? `${s.teacher.firstName || ""} ${s.teacher.lastName || ""}`.trim()
+            : "—",
+          sessionDate: s.startTime,
+          status: rawStatus,
+          note: s.attendance?.note || "",
+        };
+      })
+      .filter((row) =>
+        presenceStatusFilter === "ALL" ? true : row.status === presenceStatusFilter
+      );
+  }, [sessions, className, activeChild, presenceStatusFilter]);
+
+  const childLateCount = sessions.filter(
+    (s) => s.attendance?.status === "RETARD"
+  ).length;
 
   const liveMeetingsCount = meetings.filter((m) => m.status === "LIVE").length;
   const liveCoursesCount = sessions.filter((s) => s.status === "in_progress" || s.status === "LIVE").length;
@@ -228,18 +276,18 @@ export default function ParentPlanningClientView({
         />
       </div>
 
-      {/* TABS DE NAVIGATION INTUITIFS (COURS VS VISIOCONFÉRENCES) */}
+      {/* 3 TABS CLAIRS : EMPLOI DU TEMPS | PRÉSENCES | VISIOCONFÉRENCES */}
       <div className="bg-blue-vlight/80 p-1.5 rounded-2xl border border-navy/5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
         <button
           onClick={() => handleSelectPlanningTab("courses")}
-          className={`flex-1 py-3 px-5 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2.5 cursor-pointer ${
+          className={`flex-1 py-3 px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
             planningTab === "courses"
               ? "bg-white text-navy shadow-md border border-navy/5 ring-1 ring-turquoise/20"
               : "text-navy/60 hover:text-navy hover:bg-white/40"
           }`}
         >
           <Calendar className={`w-4 h-4 ${planningTab === "courses" ? "text-orange" : "text-navy/40"}`} />
-          <span>1. Emploi du Temps &amp; Assiduité ({activeChild?.firstName || "Élève"})</span>
+          <span>1. Emploi du temps de {activeChild?.firstName || "l'élève"}</span>
           <span
             className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
               planningTab === "courses" ? "bg-orange/15 text-orange" : "bg-navy/10 text-navy/60"
@@ -253,15 +301,40 @@ export default function ParentPlanningClientView({
         </button>
 
         <button
+          onClick={() => handleSelectPlanningTab("presences")}
+          className={`flex-1 py-3 px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
+            planningTab === "presences"
+              ? "bg-white text-navy shadow-md border border-navy/5 ring-1 ring-emerald-300/60"
+              : "text-navy/60 hover:text-navy hover:bg-white/40"
+          }`}
+        >
+          <UserCheck className={`w-4 h-4 ${planningTab === "presences" ? "text-emerald-600" : "text-navy/40"}`} />
+          <span>2. Présences de {activeChild?.firstName || "l'élève"}</span>
+          {absentSessionsCount > 0 ? (
+            <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-red-100 text-red-700">
+              {absentSessionsCount} abs.
+            </span>
+          ) : (
+            <span
+              className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                planningTab === "presences" ? "bg-emerald-100 text-emerald-700" : "bg-navy/10 text-navy/60"
+              }`}
+            >
+              {attendedSessionsCount}
+            </span>
+          )}
+        </button>
+
+        <button
           onClick={() => handleSelectPlanningTab("meetings")}
-          className={`flex-1 py-3 px-5 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2.5 cursor-pointer ${
+          className={`flex-1 py-3 px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
             planningTab === "meetings"
               ? "bg-gradient-to-r from-purple-900 to-indigo-900 text-white shadow-md shadow-purple-900/20"
               : "text-purple-900/70 hover:text-purple-950 hover:bg-purple-50"
           }`}
         >
           <Video className={`w-4 h-4 ${planningTab === "meetings" ? "text-purple-300" : "text-purple-600"}`} />
-          <span>2. Visioconférences Direction &amp; Assemblées</span>
+          <span>3. Visioconférences</span>
           <span
             className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
               planningTab === "meetings" ? "bg-white/20 text-white" : "bg-purple-100 text-purple-800"
@@ -273,61 +346,156 @@ export default function ParentPlanningClientView({
             <span className="w-2.5 h-2.5 rounded-full bg-orange animate-ping" />
           )}
         </button>
+
+        <button
+          onClick={() => handleSelectPlanningTab("history")}
+          className={`flex-1 py-3 px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
+            planningTab === "history"
+              ? "bg-white text-navy shadow-md border border-navy/5 ring-1 ring-navy/15"
+              : "text-navy/60 hover:text-navy hover:bg-white/40"
+          }`}
+        >
+          <Clock className={`w-4 h-4 ${planningTab === "history" ? "text-navy" : "text-navy/40"}`} />
+          <span>4. Historique</span>
+          <span
+            className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+              planningTab === "history" ? "bg-navy/10 text-navy" : "bg-navy/10 text-navy/60"
+            }`}
+          >
+            {pastHistorySessions.length}
+          </span>
+        </button>
       </div>
 
       {/* ========================================================= */}
-      {/* ONGLET 1 : COURS, ASSIDUITÉ & REPLAYS DE L'ENFANT         */}
+      {/* ONGLET 4 : HISTORIQUE DES ENSEIGNEMENTS TERMINÉS          */}
       {/* ========================================================= */}
-      {planningTab === "courses" && (
-        <div className="space-y-6 animate-in fade-in duration-200">
-          {/* Résumé simple & rassurant pour le parent (sans indicateurs BI internes) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {/* Séances programmées / suivies */}
-            <div className="bg-white p-5 rounded-3xl border border-navy/5 shadow-xs space-y-1">
+      {planningTab === "history" && (
+        <div className="bg-white rounded-3xl p-6 border border-navy/5 shadow-xs space-y-4 animate-in fade-in duration-200">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-black text-navy">
+                Historique des séances terminées de {activeChild?.firstName || "votre enfant"}
+              </h2>
+              <p className="text-xs text-navy/50">
+                Retrouvez tous les cours passés, le statut de présence et les replays disponibles.
+              </p>
+            </div>
+            <div className="relative w-full sm:w-64">
+              <Search className="w-4 h-4 text-navy/40 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={historySearch}
+                onChange={(e) => setHistorySearch(e.target.value)}
+                placeholder="Filtrer matière, prof..."
+                className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-navy/15 rounded-xl text-xs text-navy outline-none focus:border-turquoise"
+              />
+            </div>
+          </div>
+
+          {pastHistorySessions.length === 0 ? (
+            <p className="text-xs text-navy/50 text-center py-10 bg-slate-50 border border-dashed border-navy/15 rounded-2xl">
+              Aucune séance terminée enregistrée pour le moment.
+            </p>
+          ) : (
+            <div className="divide-y divide-navy/5 border border-navy/10 rounded-2xl overflow-hidden">
+              {pastHistorySessions.map((sess) => {
+                const status = sess.attendance?.status || (sess.attendance ? (sess.attendance.present ? "PRESENT" : "ABSENT") : null);
+                return (
+                  <div
+                    key={sess.id}
+                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70"
+                  >
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-black text-navy">{sess.title}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-teal-50 text-teal-dark text-[10px] font-bold">
+                          {sess.subject?.name || "Matière"}
+                        </span>
+                        {status && (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                              status === "PRESENT"
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : status === "RETARD"
+                                ? "bg-amber-50 text-amber-700 border-amber-200"
+                                : "bg-red-50 text-red-700 border-red-200"
+                            }`}
+                          >
+                            {status}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-navy/55">
+                        {sess.startTime
+                          ? new Date(sess.startTime).toLocaleDateString("fr-FR", {
+                              weekday: "long",
+                              day: "2-digit",
+                              month: "long",
+                              year: "numeric",
+                            })
+                          : "—"}
+                        {sess.teacher
+                          ? ` • ${sess.teacher.firstName || ""} ${sess.teacher.lastName || ""}`.trim()
+                          : ""}
+                      </div>
+                    </div>
+                    {sess.replayUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedReplaySession(sess)}
+                        className="px-3 py-1.5 rounded-xl bg-turquoise/10 hover:bg-turquoise/20 text-teal-dark text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0 self-start sm:self-auto"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        Voir le Replay
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* ONGLET 2 : PRÉSENCES & ABSENCES DE L'ENFANT               */}
+      {/* ========================================================= */}
+      {planningTab === "presences" && (
+        <div className="space-y-5 animate-in fade-in duration-200">
+          {/* Compteurs simples & rassurants (pas de % anxiogène) */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="bg-emerald-50/60 p-5 rounded-3xl border border-emerald-200 shadow-xs space-y-1">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-black uppercase text-teal-dark">Séances cette période</span>
-                <Calendar className="w-4 h-4 text-turquoise" />
+                <span className="text-[11px] font-black uppercase text-emerald-700">Séances présent</span>
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
               </div>
-              {loading ? (
-                <div className="h-8 w-16 bg-teal-500/10 rounded-xl animate-pulse my-1" />
-              ) : (
-                <div className="text-3xl font-black text-navy">{sessions.length}</div>
-              )}
-              <p className="text-[11px] text-navy/50">
-                Consultez l&apos;emploi du temps ci-dessous
+              <div className="text-3xl font-black text-emerald-800">{attendedSessionsCount}</div>
+              <p className="text-[11px] text-emerald-700/80">Pointages validés</p>
+            </div>
+
+            <div className="bg-amber-50/60 p-5 rounded-3xl border border-amber-200 shadow-xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-black uppercase text-amber-700">Retards</span>
+                <AlertTriangle className="w-4 h-4 text-amber-500" />
+              </div>
+              <div className="text-3xl font-black text-amber-800">{childLateCount}</div>
+              <p className="text-[11px] text-amber-700/80">
+                {childLateCount === 0 ? "Aucun retard enregistré" : "À surveiller"}
               </p>
             </div>
 
-            {/* Replays disponibles */}
-            <div className="bg-white p-5 rounded-3xl border border-navy/5 shadow-xs space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-black uppercase text-navy/60">Replays disponibles</span>
-                <Play className="w-4 h-4 text-turquoise" />
-              </div>
-              {loading ? (
-                <div className="h-8 w-16 bg-navy/10 rounded-xl animate-pulse my-1" />
-              ) : (
-                <div className="text-3xl font-black text-navy">
-                  {sessions.filter((s) => s.replayUrl).length}
-                </div>
-              )}
-              <p className="text-[11px] text-navy/50">
-                Vidéos de révision accessibles
-              </p>
-            </div>
-
-            {/* Absences (alerte douce uniquement si >= 1) */}
             <div
               className={`p-5 rounded-3xl border shadow-xs space-y-1 ${
                 absentSessionsCount > 0
                   ? "bg-red-50/60 border-red-200"
-                  : "bg-emerald-50/60 border-emerald-200"
+                  : "bg-white border-navy/5"
               }`}
             >
               <div className="flex items-center justify-between">
                 <span
                   className={`text-[11px] font-black uppercase ${
-                    absentSessionsCount > 0 ? "text-red-700" : "text-emerald-700"
+                    absentSessionsCount > 0 ? "text-red-700" : "text-navy/60"
                   }`}
                 >
                   Absences
@@ -338,29 +506,132 @@ export default function ParentPlanningClientView({
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                 )}
               </div>
-              {loading ? (
-                <div className="h-8 w-16 bg-emerald-500/10 rounded-xl animate-pulse my-1" />
-              ) : (
-                <div
-                  className={`text-3xl font-black ${
-                    absentSessionsCount > 0 ? "text-red-700" : "text-emerald-700"
-                  }`}
-                >
-                  {absentSessionsCount}
-                </div>
-              )}
+              <div
+                className={`text-3xl font-black ${
+                  absentSessionsCount > 0 ? "text-red-700" : "text-navy"
+                }`}
+              >
+                {absentSessionsCount}
+              </div>
               <p
                 className={`text-[11px] ${
-                  absentSessionsCount > 0 ? "text-red-700/80" : "text-emerald-700/80"
+                  absentSessionsCount > 0 ? "text-red-700/80" : "text-navy/50"
                 }`}
               >
                 {absentSessionsCount === 0
                   ? "Aucune absence enregistrée"
-                  : "Rattrapage disponible en Replay"}
+                  : "Rattrapage disponible en replay"}
               </p>
             </div>
           </div>
 
+          {/* Barre de filtre + export PDF */}
+          <div className="bg-white rounded-3xl p-5 border border-navy/5 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { key: "ALL", label: "Toutes" },
+                    { key: "PRESENT", label: "Présent" },
+                    { key: "RETARD", label: "Retards" },
+                    { key: "ABSENT", label: "Absences" },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setPresenceStatusFilter(tab.key)}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all ${
+                      presenceStatusFilter === tab.key
+                        ? "bg-navy text-white shadow-xs"
+                        : "bg-blue-vlight/60 text-navy/70 hover:text-navy"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {loading ? (
+              <div className="py-10 text-center text-xs font-bold text-navy/50">
+                <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-turquoise" />
+                Chargement des présences...
+              </div>
+            ) : childPresenceRows.length === 0 ? (
+              <div className="py-10 text-center space-y-1">
+                <CheckCircle2 className="w-8 h-8 text-emerald-500/70 mx-auto" />
+                <div className="text-sm font-black text-navy">Aucun pointage à afficher</div>
+                <p className="text-xs text-navy/50">
+                  Les présences et absences de {activeChild?.firstName || "votre enfant"} apparaîtront ici dès qu&apos;une séance sera émargée.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto border border-navy/10 rounded-2xl">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-blue-vlight/60 text-[10px] font-black uppercase text-navy/60 border-b border-navy/10">
+                      <th className="py-3 px-4">Séance / Matière</th>
+                      <th className="py-3 px-4">Enseignant</th>
+                      <th className="py-3 px-4">Date</th>
+                      <th className="py-3 px-4">Statut</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-navy/5 text-xs">
+                    {childPresenceRows.map((row) => (
+                      <tr key={row.id} className="hover:bg-slate-50/70">
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-navy">{row.sessionTitle}</div>
+                          <div className="text-[11px] text-navy/50">
+                            {row.subjectName}{row.note ? ` • ${row.note}` : ""}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-navy/70">{row.teacherName}</td>
+                        <td className="py-3 px-4 text-navy/70">
+                          {row.sessionDate
+                            ? new Date(row.sessionDate).toLocaleDateString("fr-FR", {
+                                day: "2-digit",
+                                month: "short",
+                                year: "numeric",
+                              })
+                            : "—"}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
+                              row.status === "PRESENT"
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : row.status === "RETARD"
+                                ? "bg-amber-50 text-amber-700 border-amber-200"
+                                : row.status === "ABSENT"
+                                ? "bg-red-50 text-red-700 border-red-200"
+                                : "bg-sky-50 text-sky-700 border-sky-200"
+                            }`}
+                          >
+                            {row.status === "PRESENT"
+                              ? "PRÉSENT"
+                              : row.status === "RETARD"
+                              ? "RETARD"
+                              : row.status === "ABSENT"
+                              ? "ABSENT"
+                              : row.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* ONGLET 1 : EMPLOI DU TEMPS & REPLAYS DE L'ENFANT         */}
+      {/* ========================================================= */}
+      {planningTab === "courses" && (
+        <div className="space-y-6 animate-in fade-in duration-200">
           {/* Barre de Filtres & Bascule de Vue (sans débordement) */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-navy/5 shadow-xs">
             {/* Filtres par statut */}
@@ -374,28 +645,6 @@ export default function ParentPlanningClientView({
                 }`}
               >
                 Tous ({loading ? "..." : sessions.length})
-              </button>
-              <button
-                onClick={() => setFilter("present")}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                  filter === "present"
-                    ? "bg-emerald-600 text-white shadow-xs"
-                    : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                }`}
-              >
-                <CheckCircle2 className="w-3 h-3" />
-                <span>Présent ({loading ? "..." : attendedSessionsCount})</span>
-              </button>
-              <button
-                onClick={() => setFilter("absences")}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                  filter === "absences"
-                    ? "bg-red-600 text-white shadow-xs"
-                    : "bg-red-50 text-red-700 hover:bg-red-100"
-                }`}
-              >
-                <XCircle className="w-3 h-3" />
-                <span>Absences ({loading ? "..." : absentSessionsCount})</span>
               </button>
               <button
                 onClick={() => setFilter("replays")}

@@ -50,7 +50,7 @@ interface ProfDevoirsClientViewProps {
   teacher: Profile;
   assignedSubjects: SubjectItem[];
   initialAssignments: Assignment[];
-  allClasses?: { id: string; name: string }[];
+  allClasses?: { id: string; name: string; levelCode?: string | null }[];
   allTeachers?: { id: string; firstName: string | null; lastName: string | null; email?: string }[];
 }
 
@@ -181,11 +181,17 @@ export default function ProfDevoirsClientView({
   const [saveSuccessToast, setSaveSuccessToast] = useState<string | null>(null);
   const [deletingAssignmentId, setDeletingAssignmentId] = useState<string | null>(null);
 
-  // Filtres principaux
+  // Filtres principaux (brouillon en cascade → validation via bouton « Appliquer »)
   const [selectedClassFilter, setSelectedClassFilter] = useState("all");
   const [selectedSubjectFilter, setSelectedSubjectFilter] = useState("all");
   const [selectedTeacherFilter, setSelectedTeacherFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [appliedFilters, setAppliedFilters] = useState({
+    classId: "all",
+    subject: "all",
+    teacherId: "all",
+    search: "",
+  });
   const [activeStatusTab, setActiveStatusTab] = useState<"all" | "to-grade" | "graded" | "pending">("all");
   const [modalStudentFilter, setModalStudentFilter] = useState<"all" | "to-grade" | "graded" | "not-submitted">("all");
 
@@ -193,24 +199,107 @@ export default function ProfDevoirsClientView({
     selectedClassFilter !== "all" ||
     selectedSubjectFilter !== "all" ||
     selectedTeacherFilter !== "all" ||
-    searchQuery.trim() !== "";
+    searchQuery.trim() !== "" ||
+    appliedFilters.classId !== "all" ||
+    appliedFilters.subject !== "all" ||
+    appliedFilters.teacherId !== "all" ||
+    appliedFilters.search.trim() !== "";
+
+  const hasPendingFilterChanges =
+    selectedClassFilter !== appliedFilters.classId ||
+    selectedSubjectFilter !== appliedFilters.subject ||
+    selectedTeacherFilter !== appliedFilters.teacherId ||
+    searchQuery !== appliedFilters.search;
+
+  const handleApplyFilters = () => {
+    setAppliedFilters({
+      classId: selectedClassFilter,
+      subject: selectedSubjectFilter,
+      teacherId: selectedTeacherFilter,
+      search: searchQuery,
+    });
+  };
 
   const resetAllFilters = () => {
     setSelectedClassFilter("all");
     setSelectedSubjectFilter("all");
     setSelectedTeacherFilter("all");
     setSearchQuery("");
+    setAppliedFilters({
+      classId: "all",
+      subject: "all",
+      teacherId: "all",
+      search: "",
+    });
   };
 
-  // Matières disponibles pour le filtre selon la classe sélectionnée
+  // Helper de correspondance d'un devoir avec une classe donnée
+  const assignmentMatchesClass = (a: Assignment, classId: string) => {
+    if (classId === "all") return true;
+    const clsObj = allClasses.find((c) => c.id === classId);
+    const sub = assignedSubjects.find((s) => s.id === a.subjectId);
+    if (sub?.classGroupId === classId) return true;
+    if (clsObj?.levelCode && (sub as any)?.levelCode === clsObj.levelCode) return true;
+    if (
+      clsObj &&
+      a.className &&
+      a.className.trim().toLowerCase() === clsObj.name.trim().toLowerCase()
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  // Matières disponibles pour le filtre selon la classe sélectionnée (cascade stricte)
   const distinctSubjectNames = Array.from(
     new Set(assignedSubjects.map((s) => s.name.trim()))
   ).sort((a, b) => a.localeCompare(b, "fr"));
 
+  const selectedFilterClassObj = allClasses.find((c) => c.id === selectedClassFilter);
+  const assignmentSubjectIdsInSelectedClass = new Set(
+    selectedClassFilter === "all"
+      ? []
+      : assignments
+          .filter((a) => assignmentMatchesClass(a, selectedClassFilter))
+          .map((a) => a.subjectId)
+  );
+
   const availableSubjectsInSelectedClass =
     selectedClassFilter === "all"
       ? []
-      : assignedSubjects.filter((s) => s.classGroupId === selectedClassFilter);
+      : assignedSubjects.filter(
+          (s) =>
+            s.classGroupId === selectedClassFilter ||
+            assignmentSubjectIdsInSelectedClass.has(s.id) ||
+            (selectedFilterClassObj?.levelCode &&
+              (s as any).levelCode &&
+              (s as any).levelCode === selectedFilterClassObj.levelCode)
+        );
+
+  // Enseignants disponibles selon la classe et la matière sélectionnées (cascade stricte)
+  const matchingTeacherIds = new Set(
+    assignments
+      .filter((a) => {
+        if (!assignmentMatchesClass(a, selectedClassFilter)) return false;
+        if (selectedSubjectFilter !== "all") {
+          if (selectedClassFilter === "all") {
+            const subName =
+              a.subject?.name || assignedSubjects.find((s) => s.id === a.subjectId)?.name;
+            if (subName !== selectedSubjectFilter) return false;
+          } else if (a.subjectId !== selectedSubjectFilter) {
+            return false;
+          }
+        }
+        return true;
+      })
+      .map((a) => a.teacherId || a.teacher?.id)
+      .filter(Boolean) as string[]
+  );
+
+  const availableTeachersForFilter =
+    selectedClassFilter === "all" && selectedSubjectFilter === "all"
+      ? allTeachers
+      : allTeachers.filter((t) => matchingTeacherIds.has(t.id));
 
   // Matières disponibles dans la modale de création selon la classe choisie
   const availableSubjectsForModal = assignedSubjects.filter(
@@ -244,30 +333,29 @@ export default function ProfDevoirsClientView({
   };
 
   const filteredAssignments = assignments.filter((a) => {
-    // Filtre par classe
-    if (selectedClassFilter !== "all") {
-      const sub = assignedSubjects.find((s) => s.id === a.subjectId);
-      if (sub && sub.classGroupId !== selectedClassFilter) return false;
+    // Filtre par classe (appliqué uniquement après clic sur « Appliquer »)
+    if (appliedFilters.classId !== "all") {
+      if (!assignmentMatchesClass(a, appliedFilters.classId)) return false;
     }
     // Filtre par matière
-    if (selectedSubjectFilter !== "all") {
-      if (selectedClassFilter === "all") {
+    if (appliedFilters.subject !== "all") {
+      if (appliedFilters.classId === "all") {
         // Filtre par nom de matière distinct
         const subName = a.subject?.name || assignedSubjects.find((s) => s.id === a.subjectId)?.name;
-        if (subName !== selectedSubjectFilter) return false;
+        if (subName !== appliedFilters.subject) return false;
       } else {
         // Filtre par ID de matière spécifique dans la classe
-        if (a.subjectId !== selectedSubjectFilter) return false;
+        if (a.subjectId !== appliedFilters.subject) return false;
       }
     }
     // Filtre par enseignant (pour admin & profs)
-    if (selectedTeacherFilter !== "all") {
+    if (appliedFilters.teacherId !== "all") {
       const teacherId = a.teacherId || a.teacher?.id;
-      if (teacherId !== selectedTeacherFilter) return false;
+      if (teacherId !== appliedFilters.teacherId) return false;
     }
     // Filtre de recherche textuelle (titre, description, matière, classe, nom/prénom/email du prof)
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase().trim();
+    if (appliedFilters.search.trim()) {
+      const q = appliedFilters.search.toLowerCase().trim();
       const matchTitle = a.title.toLowerCase().includes(q);
       const matchDesc = a.description?.toLowerCase().includes(q);
       const matchSub = a.subject?.name?.toLowerCase().includes(q);
@@ -860,14 +948,25 @@ export default function ProfDevoirsClientView({
             </h3>
           </div>
 
-          <div className="flex items-center gap-3 self-start sm:self-auto">
+          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={handleApplyFilters}
+              className={`px-4 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer shadow-xs ${
+                hasPendingFilterChanges
+                  ? "bg-orange hover:bg-orange/90 text-white"
+                  : "bg-navy hover:bg-navy/90 text-white"
+              }`}
+            >
+              Appliquer
+            </button>
             {hasActiveFilters && (
               <button
                 onClick={resetAllFilters}
-                className="text-xs font-bold text-orange hover:text-orange/80 flex items-center gap-1.5 cursor-pointer bg-orange/5 px-3 py-1 rounded-xl border border-orange/20 transition-colors"
+                className="text-xs font-bold text-orange hover:text-orange/80 flex items-center gap-1.5 cursor-pointer bg-orange/5 px-3 py-1.5 rounded-xl border border-orange/20 transition-colors"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Réinitialiser les filtres</span>
+                <span>Réinitialiser</span>
               </button>
             )}
 
@@ -966,6 +1065,7 @@ export default function ProfDevoirsClientView({
                 onChange={(e) => {
                   setSelectedClassFilter(e.target.value);
                   setSelectedSubjectFilter("all");
+                  setSelectedTeacherFilter("all");
                 }}
                 className={`w-full px-4 py-3 rounded-2xl text-xs font-bold transition-all border outline-none cursor-pointer appearance-none ${
                   selectedClassFilter !== "all"
@@ -986,7 +1086,7 @@ export default function ProfDevoirsClientView({
             </div>
           </div>
 
-          {/* 2. Filtre par Matière */}
+          {/* 2. Filtre par Matière (filtré selon la classe) */}
           <div>
             <label className="block text-[11px] font-bold text-navy/60 uppercase mb-1.5 flex items-center gap-1.5">
               <BookOpen className="w-3.5 h-3.5 text-turquoise" />
@@ -995,8 +1095,12 @@ export default function ProfDevoirsClientView({
             <div className="relative">
               <select
                 value={selectedSubjectFilter}
-                onChange={(e) => setSelectedSubjectFilter(e.target.value)}
-                className={`w-full px-4 py-3 rounded-2xl text-xs font-bold transition-all border outline-none cursor-pointer appearance-none ${
+                onChange={(e) => {
+                  setSelectedSubjectFilter(e.target.value);
+                  setSelectedTeacherFilter("all");
+                }}
+                disabled={selectedClassFilter !== "all" && availableSubjectsInSelectedClass.length === 0}
+                className={`w-full px-4 py-3 rounded-2xl text-xs font-bold transition-all border outline-none cursor-pointer appearance-none disabled:opacity-50 ${
                   selectedSubjectFilter !== "all"
                     ? "bg-orange/10 border-orange text-orange-dark font-black shadow-xs"
                     : "bg-blue-vlight/40 border-navy/10 text-navy hover:border-navy/20"
@@ -1005,7 +1109,9 @@ export default function ProfDevoirsClientView({
                 <option value="all">
                   {selectedClassFilter === "all"
                     ? "📚 Toutes mes matières"
-                    : "📚 Toutes les matières de la classe"}
+                    : availableSubjectsInSelectedClass.length === 0
+                    ? "Aucune matière pour cette classe"
+                    : `📚 Matières de la classe (${availableSubjectsInSelectedClass.length})`}
                 </option>
                 {selectedClassFilter === "all"
                   ? distinctSubjectNames.map((name) => (
@@ -1025,7 +1131,7 @@ export default function ProfDevoirsClientView({
             </div>
           </div>
 
-          {/* 3. Filtre par Professeur (uniquement affiché pour l'Administration / Supervision) */}
+          {/* 3. Filtre par Professeur (filtré selon la classe et la matière) */}
           {isSupervisionOnly && allTeachers.length > 0 && (
             <div>
               <label className="block text-[11px] font-bold text-navy/60 uppercase mb-1.5 flex items-center gap-1.5">
@@ -1036,14 +1142,21 @@ export default function ProfDevoirsClientView({
                 <select
                   value={selectedTeacherFilter}
                   onChange={(e) => setSelectedTeacherFilter(e.target.value)}
-                  className={`w-full px-4 py-3 rounded-2xl text-xs font-bold transition-all border outline-none cursor-pointer appearance-none ${
+                  disabled={(selectedClassFilter !== "all" || selectedSubjectFilter !== "all") && availableTeachersForFilter.length === 0}
+                  className={`w-full px-4 py-3 rounded-2xl text-xs font-bold transition-all border outline-none cursor-pointer appearance-none disabled:opacity-50 ${
                     selectedTeacherFilter !== "all"
                       ? "bg-orange/10 border-orange text-orange-dark font-black shadow-xs"
                       : "bg-blue-vlight/40 border-navy/10 text-navy hover:border-navy/20"
                   }`}
                 >
-                  <option value="all">👨‍🏫 Tous les professeurs</option>
-                  {allTeachers.map((t) => (
+                  <option value="all">
+                    {selectedClassFilter === "all" && selectedSubjectFilter === "all"
+                      ? "👨‍🏫 Tous les professeurs"
+                      : availableTeachersForFilter.length === 0
+                      ? "Aucun professeur assigné"
+                      : `👨‍🏫 Professeurs (${availableTeachersForFilter.length})`}
+                  </option>
+                  {availableTeachersForFilter.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.firstName} {t.lastName}
                     </option>
@@ -1056,11 +1169,11 @@ export default function ProfDevoirsClientView({
             </div>
           )}
 
-          {/* 4. Recherche textuelle (Titre, consigne, nom de prof) */}
+          {/* 4. Recherche textuelle (valider avec Entrée ou Appliquer) */}
           <div>
             <label className="block text-[11px] font-bold text-navy/60 uppercase mb-1.5 flex items-center gap-1.5">
               <Search className="w-3.5 h-3.5 text-navy/40" />
-              <span>{isSupervisionOnly && allTeachers.length > 0 ? "4." : "3."} Recherche instantanée</span>
+              <span>{isSupervisionOnly && allTeachers.length > 0 ? "4." : "3."} Recherche (Entrée ou Appliquer)</span>
             </label>
             <div className="relative">
               <Search className="w-4 h-4 text-navy/40 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -1069,6 +1182,12 @@ export default function ProfDevoirsClientView({
                 placeholder="Titre, matière, nom du prof..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleApplyFilters();
+                  }
+                }}
                 className="w-full pl-10 pr-9 py-3 bg-blue-vlight/40 border border-navy/10 rounded-2xl text-xs font-medium text-navy placeholder:text-navy/40 outline-none focus:border-orange focus:bg-white transition-all"
               />
               {searchQuery && (

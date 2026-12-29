@@ -8,6 +8,7 @@ import Timeline from "@/components/sections/Timeline";
 import Temoignages from "@/components/sections/Temoignages";
 import FAQ from "@/components/sections/FAQ";
 import Contact from "@/components/sections/Contact";
+import SiteVisitTracker from "@/components/sections/SiteVisitTracker";
 import { CartProvider } from "@/context/CartContext";
 import CartDrawerModal from "@/components/cart/CartDrawerModal";
 import FicheUniteModal from "@/components/cart/FicheUniteModal";
@@ -32,6 +33,7 @@ export default function Home() {
         <FAQ />
         <Contact />
         <Footer />
+        <SiteVisitTracker />
 
         {/* Modals & Slide-over Drawers */}
         <CartDrawerModal />

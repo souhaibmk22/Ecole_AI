@@ -24,13 +24,15 @@ import { LiveSession } from "@/lib/types";
 import ReplayPlayer from "@/components/platform/ReplayPlayer";
 import { useDebounce } from "@/hooks/useDebounce";
 import PaginationBar from "@/components/ui/PaginationBar";
+import TeacherUrgentAlertsBanner from "@/components/platform/TeacherUrgentAlertsBanner";
 import ServerAttendanceHistoryPanel from "./ServerAttendanceHistoryPanel";
 
 interface PresencesClientViewProps {
   initialSessions: LiveSession[];
-  allClasses?: Array<{ id: string; name: string; level: string; cycle: string }>;
-  allSubjects?: Array<{ id: string; name: string }>;
+  allClasses?: Array<{ id: string; name: string; level: string; cycle: string; levelCode?: string | null }>;
+  allSubjects?: Array<{ id: string; name: string; classGroupId?: string; className?: string; levelCode?: string | null }>;
   allTeachers?: Array<{ id: string; firstName: string; lastName: string }>;
+  allStudents?: Array<{ id: string; firstName: string; lastName: string; classGroupIds?: string[] }>;
 }
 
 export default function PresencesClientView({
@@ -38,23 +40,60 @@ export default function PresencesClientView({
   allClasses = [],
   allSubjects = [],
   allTeachers = [],
+  allStudents = [],
 }: PresencesClientViewProps) {
   const [sessions] = useState<LiveSession[]>(initialSessions);
   const [activeView, setActiveView] = useState<"sessions" | "paginated">("sessions");
   const [selectedSessionForDetails, setSelectedSessionForDetails] = useState<LiveSession | null>(null);
   const [selectedReplaySession, setSelectedReplaySession] = useState<LiveSession | null>(null);
 
-  // Filtres
+  // Filtres (par défaut : feuille d'aujourd'hui uniquement pour performance optimale)
+  const todayIso = new Date().toISOString().slice(0, 10);
   const [searchTerm, setSearchTerm] = useState("");
+  const [selectedDate, setSelectedDate] = useState<string>(todayIso);
   const [selectedClass, setSelectedClass] = useState<string>("ALL");
   const [selectedSubject, setSelectedSubject] = useState<string>("ALL");
   const [selectedTeacher, setSelectedTeacher] = useState<string>("ALL");
   const [selectedReplay, setSelectedReplay] = useState<string>("ALL");
   const [selectedRate, setSelectedRate] = useState<string>("ALL");
+  const [applied, setApplied] = useState({
+    search: "",
+    date: todayIso,
+    className: "ALL",
+    subject: "ALL",
+    teacher: "ALL",
+    replay: "ALL",
+    rate: "ALL",
+  });
   const [currentPage, setCurrentPage] = useState(1);
   const PAGE_SIZE = 15;
 
-  const debouncedSearch = useDebounce(searchTerm, 250);
+  const debouncedSearch = useDebounce(applied.search, 150);
+
+  const handleApplyFilters = () => {
+    setCurrentPage(1);
+    setApplied({
+      search: searchTerm,
+      date: selectedDate,
+      className: selectedClass,
+      subject: selectedSubject,
+      teacher: selectedTeacher,
+      replay: selectedReplay,
+      rate: selectedRate,
+    });
+  };
+
+  const handleSetToday = () => {
+    setSelectedDate(todayIso);
+    setCurrentPage(1);
+    setApplied((prev) => ({ ...prev, date: todayIso }));
+  };
+
+  const handleClearDate = () => {
+    setSelectedDate("");
+    setCurrentPage(1);
+    setApplied((prev) => ({ ...prev, date: "" }));
+  };
 
   // Extraction de TOUTES les classes de l'école (même celles qui n'ont pas encore de séances)
   const uniqueClasses = Array.from(
@@ -64,26 +103,73 @@ export default function PresencesClientView({
     ])
   ).filter(Boolean) as string[];
 
-  // Extraction de TOUTES les matières
+  // Classe sélectionnée (pour filtrage en cascade Classe → Matière → Enseignant)
+  const selectedClassObj = allClasses.find(
+    (c) => c.name === selectedClass || c.id === selectedClass
+  );
+
+  // Matières logiquement compatibles avec la classe choisie :
+  // union des matières présentes dans les séances de cette classe + matières du même levelCode
   const uniqueSubjects = Array.from(
-    new Set([
-      ...allSubjects.map((s) => s.name),
-      ...sessions.map((s) => s.subject?.name).filter(Boolean),
-    ])
+    new Set(
+      selectedClass === "ALL"
+        ? [
+            ...allSubjects.map((s) => s.name),
+            ...sessions.map((s) => s.subject?.name).filter(Boolean),
+          ]
+        : [
+            ...sessions
+              .filter(
+                (s) =>
+                  (s.subject?.className || "").trim().toLowerCase() ===
+                    selectedClass.trim().toLowerCase() ||
+                  (selectedClassObj && s.subject?.classGroupId === selectedClassObj.id)
+              )
+              .map((s) => s.subject?.name)
+              .filter(Boolean),
+            ...allSubjects
+              .filter(
+                (sub) =>
+                  (selectedClassObj?.levelCode &&
+                    sub.levelCode &&
+                    sub.levelCode === selectedClassObj.levelCode) ||
+                  (selectedClassObj && sub.classGroupId === selectedClassObj.id) ||
+                  (sub.className &&
+                    sub.className.trim().toLowerCase() === selectedClass.trim().toLowerCase())
+              )
+              .map((sub) => sub.name),
+          ]
+    )
   ).filter(Boolean) as string[];
 
-  // Extraction de TOUS les enseignants
+  // Enseignants logiquement compatibles avec la classe (et la matière si choisie)
+  const matchingTeacherNamesFromSessions = sessions
+    .filter((s) => {
+      const okClass =
+        selectedClass === "ALL" ||
+        (s.subject?.className || "").trim().toLowerCase() ===
+          selectedClass.trim().toLowerCase() ||
+        (selectedClassObj && s.subject?.classGroupId === selectedClassObj.id);
+      const okSub =
+        selectedSubject === "ALL" ||
+        (s.subject?.name || "").trim().toLowerCase() ===
+          selectedSubject.trim().toLowerCase();
+      return okClass && okSub;
+    })
+    .map((s) =>
+      s.teacher ? `${s.teacher.firstName || ""} ${s.teacher.lastName || ""}`.trim() : ""
+    )
+    .filter(Boolean);
+
   const uniqueTeachers = Array.from(
-    new Set([
-      ...allTeachers.map((t) => `${t.firstName || ""} ${t.lastName || ""}`.trim()),
-      ...sessions
-        .map((s) =>
-          s.teacher
-            ? `${s.teacher.firstName || ""} ${s.teacher.lastName || ""}`.trim()
-            : ""
-        )
-        .filter(Boolean),
-    ])
+    new Set(
+      selectedClass === "ALL" && selectedSubject === "ALL"
+        ? [
+            ...allTeachers.map((t) => `${t.firstName || ""} ${t.lastName || ""}`.trim()),
+            ...matchingTeacherNamesFromSessions,
+          ]
+        : matchingTeacherNamesFromSessions
+    )
   ).filter(Boolean) as string[];
 
   // Filtrage combiné avec recherche debouncée et normalisation insensible à la casse
@@ -101,29 +187,33 @@ export default function PresencesClientView({
       teacherName.includes(search) ||
       title.includes(search);
 
-    const filterClass = selectedClass.trim().toLowerCase();
+    const matchesDate =
+      !applied.date ||
+      (s.startTime ? new Date(s.startTime).toISOString().slice(0, 10) === applied.date : false);
+
+    const filterClass = applied.className.trim().toLowerCase();
     const matchesClass =
-      selectedClass === "ALL" ||
+      applied.className === "ALL" ||
       className === filterClass ||
-      s.subject?.classGroupId === selectedClass;
+      s.subject?.classGroupId === applied.className;
 
-    const filterSubject = selectedSubject.trim().toLowerCase();
+    const filterSubject = applied.subject.trim().toLowerCase();
     const matchesSubject =
-      selectedSubject === "ALL" ||
+      applied.subject === "ALL" ||
       subName === filterSubject ||
-      s.subject?.id === selectedSubject;
+      s.subject?.id === applied.subject;
 
-    const filterTeacher = selectedTeacher.trim().toLowerCase();
+    const filterTeacher = applied.teacher.trim().toLowerCase();
     const matchesTeacher =
-      selectedTeacher === "ALL" ||
+      applied.teacher === "ALL" ||
       teacherName === filterTeacher ||
-      s.teacher?.id === selectedTeacher ||
-      s.teacherId === selectedTeacher;
+      s.teacher?.id === applied.teacher ||
+      s.teacherId === applied.teacher;
 
     const matchesReplay =
-      selectedReplay === "ALL"
+      applied.replay === "ALL"
         ? true
-        : selectedReplay === "HAS_REPLAY"
+        : applied.replay === "HAS_REPLAY"
         ? !!s.replayUrl
         : !s.replayUrl;
 
@@ -133,15 +223,16 @@ export default function PresencesClientView({
       totalInClass > 0 ? Math.round((presentCount / totalInClass) * 100) : 100;
 
     const matchesRate =
-      selectedRate === "ALL"
+      applied.rate === "ALL"
         ? true
-        : selectedRate === "HIGH"
+        : applied.rate === "HIGH"
         ? rate >= 80
-        : selectedRate === "MED"
+        : applied.rate === "MED"
         ? rate >= 50 && rate < 80
         : rate < 50;
 
     return (
+      matchesDate &&
       matchesSearch &&
       matchesClass &&
       matchesSubject &&
@@ -161,6 +252,7 @@ export default function PresencesClientView({
   // Réinitialiser la page sur changement de filtres
   const hasActiveFilters =
     searchTerm !== "" ||
+    selectedDate !== todayIso ||
     selectedClass !== "ALL" ||
     selectedSubject !== "ALL" ||
     selectedTeacher !== "ALL" ||
@@ -169,12 +261,22 @@ export default function PresencesClientView({
 
   const handleResetFilters = () => {
     setSearchTerm("");
+    setSelectedDate(todayIso);
     setSelectedClass("ALL");
     setSelectedSubject("ALL");
     setSelectedTeacher("ALL");
     setSelectedReplay("ALL");
     setSelectedRate("ALL");
     setCurrentPage(1);
+    setApplied({
+      search: "",
+      date: todayIso,
+      className: "ALL",
+      subject: "ALL",
+      teacher: "ALL",
+      replay: "ALL",
+      rate: "ALL",
+    });
   };
 
   // Calcul des statistiques globales
@@ -194,6 +296,7 @@ export default function PresencesClientView({
 
   return (
     <div className="space-y-8">
+      <TeacherUrgentAlertsBanner />
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -218,15 +321,15 @@ export default function PresencesClientView({
         </Link>
       </div>
 
-      {/* Sélecteur de vue : Feuilles de séance vs Historique paginé serveur & Présence Profs */}
-      <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-navy/10 shadow-xs w-fit">
+      {/* Sélecteur de vue pleine largeur : Feuilles de séance vs Historique paginé serveur & Présence Profs */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-white p-1.5 rounded-2xl border border-navy/10 shadow-xs w-full">
         <button
           type="button"
           onClick={() => setActiveView("sessions")}
-          className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+          className={`flex-1 px-4 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
             activeView === "sessions"
               ? "bg-navy text-white shadow-sm"
-              : "text-navy/60 hover:text-navy"
+              : "text-navy/60 hover:text-navy hover:bg-slate-50"
           }`}
         >
           Feuilles de séance
@@ -234,10 +337,10 @@ export default function PresencesClientView({
         <button
           type="button"
           onClick={() => setActiveView("paginated")}
-          className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+          className={`flex-1 px-4 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
             activeView === "paginated"
               ? "bg-turquoise text-white shadow-sm"
-              : "text-navy/60 hover:text-navy"
+              : "text-navy/60 hover:text-navy hover:bg-slate-50"
           }`}
         >
           Historique paginé &amp; Présence Profs
@@ -246,8 +349,10 @@ export default function PresencesClientView({
 
       {activeView === "paginated" && (
         <ServerAttendanceHistoryPanel
-          allClasses={allClasses.map((c) => ({ id: c.id, name: c.name }))}
+          allClasses={allClasses.map((c) => ({ id: c.id, name: c.name, levelCode: c.levelCode }))}
           allSubjects={allSubjects}
+          allTeachers={allTeachers}
+          allStudents={allStudents}
           sessions={sessions}
         />
       )}
@@ -306,20 +411,62 @@ export default function PresencesClientView({
             )}
           </div>
 
-          {/* Bouton de réinitialisation rapide */}
-          {hasActiveFilters && (
+          <div className="flex flex-wrap items-center gap-2 self-end lg:self-auto">
             <button
-              onClick={handleResetFilters}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange/10 hover:bg-orange/20 text-orange font-bold text-xs transition-colors self-end lg:self-auto cursor-pointer"
+              type="button"
+              onClick={handleSetToday}
+              className={`px-3 py-2 rounded-xl text-xs font-black cursor-pointer border transition-colors ${
+                applied.date === todayIso
+                  ? "bg-teal-50 text-teal-dark border-teal-200"
+                  : "bg-white text-navy/70 border-navy/10 hover:bg-blue-vlight"
+              }`}
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Réinitialiser les filtres</span>
+              Aujourd&apos;hui
             </button>
-          )}
+            <button
+              type="button"
+              onClick={handleClearDate}
+              className={`px-3 py-2 rounded-xl text-xs font-black cursor-pointer border transition-colors ${
+                !applied.date
+                  ? "bg-navy text-white border-navy"
+                  : "bg-white text-navy/70 border-navy/10 hover:bg-blue-vlight"
+              }`}
+            >
+              Toutes dates
+            </button>
+            <button
+              type="button"
+              onClick={handleApplyFilters}
+              className="px-4 py-2 rounded-xl bg-navy hover:bg-navy/90 text-white font-black text-xs cursor-pointer shadow-xs"
+            >
+              Appliquer
+            </button>
+            {hasActiveFilters && (
+              <button
+                onClick={handleResetFilters}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange/10 hover:bg-orange/20 text-orange font-bold text-xs transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Réinitialiser</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Ligne des Sélecteurs de Filtres Spécifiques */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2 border-t border-navy/5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 pt-2 border-t border-navy/5">
+          {/* Filtre par Jour (Calendrier) */}
+          <div>
+            <label className="text-[10px] font-bold uppercase tracking-wider text-navy/50 block mb-1">
+              Date (Calendrier)
+            </label>
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              className="w-full px-3 py-2 bg-blue-vlight/40 hover:bg-blue-vlight/70 border border-navy/10 rounded-xl text-xs font-bold text-navy outline-none cursor-pointer transition-colors"
+            />
+          </div>
           {/* Filtre par Classe */}
           <div>
             <label className="text-[10px] font-bold uppercase tracking-wider text-navy/50 block mb-1">
@@ -327,7 +474,11 @@ export default function PresencesClientView({
             </label>
             <select
               value={selectedClass}
-              onChange={(e) => setSelectedClass(e.target.value)}
+              onChange={(e) => {
+                setSelectedClass(e.target.value);
+                setSelectedSubject("ALL");
+                setSelectedTeacher("ALL");
+              }}
               className="w-full px-3 py-2 bg-blue-vlight/40 hover:bg-blue-vlight/70 border border-navy/10 rounded-xl text-xs font-bold text-navy outline-none cursor-pointer transition-colors"
             >
               <option value="ALL">Toutes les classes</option>
@@ -339,17 +490,27 @@ export default function PresencesClientView({
             </select>
           </div>
 
-          {/* Filtre par Matière */}
+          {/* Filtre par Matière (filtré selon la classe) */}
           <div>
             <label className="text-[10px] font-bold uppercase tracking-wider text-navy/50 block mb-1">
               Matière
             </label>
             <select
               value={selectedSubject}
-              onChange={(e) => setSelectedSubject(e.target.value)}
-              className="w-full px-3 py-2 bg-blue-vlight/40 hover:bg-blue-vlight/70 border border-navy/10 rounded-xl text-xs font-bold text-navy outline-none cursor-pointer transition-colors"
+              onChange={(e) => {
+                setSelectedSubject(e.target.value);
+                setSelectedTeacher("ALL");
+              }}
+              disabled={selectedClass !== "ALL" && uniqueSubjects.length === 0}
+              className="w-full px-3 py-2 bg-blue-vlight/40 hover:bg-blue-vlight/70 border border-navy/10 rounded-xl text-xs font-bold text-navy outline-none cursor-pointer transition-colors disabled:opacity-50"
             >
-              <option value="ALL">Toutes les matières</option>
+              <option value="ALL">
+                {selectedClass === "ALL"
+                  ? "Toutes les matières"
+                  : uniqueSubjects.length === 0
+                  ? "Aucune matière"
+                  : `Matières de la classe (${uniqueSubjects.length})`}
+              </option>
               {uniqueSubjects.map((sub) => (
                 <option key={sub} value={sub}>
                   {sub}
@@ -358,7 +519,7 @@ export default function PresencesClientView({
             </select>
           </div>
 
-          {/* Filtre par Enseignant */}
+          {/* Filtre par Enseignant (filtré selon la classe et la matière) */}
           <div>
             <label className="text-[10px] font-bold uppercase tracking-wider text-navy/50 block mb-1">
               Enseignant
@@ -366,9 +527,16 @@ export default function PresencesClientView({
             <select
               value={selectedTeacher}
               onChange={(e) => setSelectedTeacher(e.target.value)}
-              className="w-full px-3 py-2 bg-blue-vlight/40 hover:bg-blue-vlight/70 border border-navy/10 rounded-xl text-xs font-bold text-navy outline-none cursor-pointer transition-colors"
+              disabled={(selectedClass !== "ALL" || selectedSubject !== "ALL") && uniqueTeachers.length === 0}
+              className="w-full px-3 py-2 bg-blue-vlight/40 hover:bg-blue-vlight/70 border border-navy/10 rounded-xl text-xs font-bold text-navy outline-none cursor-pointer transition-colors disabled:opacity-50"
             >
-              <option value="ALL">Tous les enseignants</option>
+              <option value="ALL">
+                {selectedClass === "ALL" && selectedSubject === "ALL"
+                  ? "Tous les enseignants"
+                  : uniqueTeachers.length === 0
+                  ? "Aucun enseignant"
+                  : `Enseignants (${uniqueTeachers.length})`}
+              </option>
               {uniqueTeachers.map((tch) => (
                 <option key={tch} value={tch}>
                   {tch}

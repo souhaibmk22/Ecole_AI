@@ -229,4 +229,91 @@ export class ScolariteController {
   createEvaluation(@Payload() payload: any) {
     return this.scolariteService.createEvaluation(payload);
   }
+
+  @MessagePattern(SCOLARITE_PATTERNS.REPORT_TEACHER_ABSENCE_ALERT)
+  reportTeacherAbsenceAlert(@Payload() payload: any) {
+    return this.scolariteService.reportTeacherAbsenceAlert(payload);
+  }
+
+  // ==================== CONTRATS & PAIE ENSEIGNANTS (DA) ====================
+
+  @MessagePattern(SCOLARITE_PATTERNS.GET_TEACHER_PAYROLL_SUMMARY)
+  getTeacherPayrollSummary(@Payload() payload: { teacherId: string }) {
+    return this.scolariteService.getTeacherPayrollSummary(payload.teacherId);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.UPSERT_TEACHER_CONTRACT)
+  upsertTeacherContract(@Payload() payload: any) {
+    return this.scolariteService.upsertTeacherContract(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.CREATE_TEACHER_PAYMENT)
+  createTeacherPayment(@Payload() payload: any) {
+    return this.scolariteService.createTeacherPayment(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.MARK_TEACHER_PAYMENT_PAID)
+  markTeacherPaymentPaid(@Payload() payload: any) {
+    return this.scolariteService.markTeacherPaymentPaid(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.CREATE_ROOM)
+  createRoom(@Payload() payload: any) {
+    return this.scolariteService.createRoom(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.UPDATE_ROOM)
+  updateRoom(@Payload() payload: any) {
+    return this.scolariteService.updateRoom(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.DELETE_ROOM)
+  deleteRoom(@Payload() payload: { id: string }) {
+    return this.scolariteService.deleteRoom(payload.id);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.GET_DIRECTION_BI)
+  getDirectionBi() {
+    return this.scolariteService.getDirectionBi();
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.RECORD_SITE_VISIT)
+  recordSiteVisit() {
+    return this.scolariteService.recordSiteVisit();
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.GET_SITE_VISITS)
+  getSiteVisits() {
+    return this.scolariteService.getSiteVisits();
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.SUBMIT_PUBLIC_CONTACT)
+  submitPublicContact(@Payload() payload: any) {
+    return this.scolariteService.submitPublicContact(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.SUBMIT_TEACHER_APPLICATION)
+  submitTeacherApplication(@Payload() payload: any) {
+    return this.scolariteService.submitTeacherApplication(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.LIST_PUBLIC_INQUIRIES)
+  listPublicInquiries() {
+    return this.scolariteService.listPublicInquiries();
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.SUBMIT_PRE_ENROLLMENT)
+  submitPreEnrollment(@Payload() payload: any) {
+    return this.scolariteService.submitPreEnrollment(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.APPROVE_PRE_ENROLLMENT)
+  approvePreEnrollment(@Payload() payload: any) {
+    return this.scolariteService.approvePreEnrollment(payload);
+  }
+
+  @MessagePattern(SCOLARITE_PATTERNS.REJECT_PRE_ENROLLMENT)
+  rejectPreEnrollment(@Payload() payload: any) {
+    return this.scolariteService.rejectPreEnrollment(payload);
+  }
 }

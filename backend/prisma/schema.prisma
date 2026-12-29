@@ -348,6 +348,8 @@ model Enrollment {
   validatedAt       DateTime?         @map("validated_at")
   rejectionReason   String?           @map("rejection_reason")
   totalAmountDa     Int               @default(0) @map("total_amount_da")
+  discountAmountDa  Int               @default(0) @map("discount_amount_da")
+  discountReason    String?           @map("discount_reason")
   paymentMode       PaymentMode       @default(COMPTANT) @map("payment_mode")
   createdAt         DateTime          @default(now()) @map("created_at")
   updatedAt         DateTime          @updatedAt @map("updated_at")
@@ -755,5 +757,44 @@ model StudentEvaluationReport {
   @@index([studentId, createdAt])
   @@index([teacherId, createdAt])
   @@map("student_evaluation_reports")
+}
+
+model TeacherContract {
+  id           String    @id @default(uuid())
+  teacherId    String    @map("teacher_id")
+  contractType String    @default("VACATAIRE") @map("contract_type") // VACATAIRE | CDI | CDD
+  hourlyRateDa Int       @default(1500) @map("hourly_rate_da")
+  startDate    DateTime  @default(now()) @map("start_date")
+  endDate      DateTime? @map("end_date")
+  active       Boolean   @default(true)
+  note         String?
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@index([teacherId, active])
+  @@map("teacher_contracts")
+}
+
+model TeacherPayment {
+  id                 String        @id @default(uuid())
+  teacherId          String        @map("teacher_id")
+  periodLabel        String        @map("period_label") // Ex: 2026-12
+  hoursWorked        Float         @default(0) @map("hours_worked")
+  hourlyRateDa       Int           @default(1500) @map("hourly_rate_da")
+  grossAmountDa      Int           @default(0) @map("gross_amount_da")
+  bonusOrDeductionDa Int           @default(0) @map("bonus_or_deduction_da")
+  netAmountDa        Int           @default(0) @map("net_amount_da")
+  status             PaymentStatus @default(EN_ATTENTE)
+  method             PaymentMethod?
+  reference          String?
+  note               String?
+  paidAt             DateTime?     @map("paid_at")
+  recordedById       String?       @map("recorded_by_id")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  @@index([teacherId, periodLabel])
+  @@index([status])
+  @@map("teacher_payments")
 }
 

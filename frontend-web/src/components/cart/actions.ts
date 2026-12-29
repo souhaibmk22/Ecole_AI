@@ -85,74 +85,56 @@ export async function fetchCatalogueOffersAction(): Promise<{
 }
 
 export async function submitCartEnrollmentAction(formData: {
+  enrollmentType?: "PARENT_AND_CHILD" | "STUDENT_ONLY";
   offerIds: string[];
+  offerTitles?: string[];
+  totalAmountDa?: number;
   paymentMode: "card" | "school";
   studentFirstName: string;
   studentLastName: string;
+  studentLevel?: string;
+  parentFirstName?: string;
+  parentLastName?: string;
   parentEmail: string;
   parentPhone: string;
+  campus?: string;
 }): Promise<{
   success: boolean;
   reference: string;
   accessStatus?: string;
+  message?: string;
 }> {
-  const token = await getAuthToken();
-  const profile = await getCurrentUserProfile();
-  const fallbackRef = `INS-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-  // Si ce sont des offres mockées locales, retourner une confirmation immédiate
-  if (formData.offerIds.every((id) => id.startsWith("off-"))) {
-    return {
-      success: true,
-      reference: fallbackRef,
-      accessStatus: formData.paymentMode === "card" ? "VALIDE_AUTORISE" : "NON_VALIDE_NON_AUTORISE",
-    };
-  }
-
   try {
-    let studentId = profile?.role === "ETUDIANT" ? profile.id : null;
-
-    if (!studentId || studentId.startsWith("d0000000")) {
-      const students = await gatewayFetch<any[]>("/users?role=ETUDIANT", { token }).catch(() => []);
-      const matched = (students || []).find(
-        (s) =>
-          s.firstName?.toLowerCase() === formData.studentFirstName.trim().toLowerCase() &&
-          s.lastName?.toLowerCase() === formData.studentLastName.trim().toLowerCase()
-      );
-      studentId = matched?.id || students?.[0]?.id || null;
-    }
-
-    if (!studentId) {
-      return { success: true, reference: fallbackRef };
-    }
-
-    const enrollment = await gatewayFetch<any>("/enrollments", {
+    const res = await gatewayFetch<any>("/public/pre-enrollment", {
       method: "POST",
-      token,
       body: JSON.stringify({
-        studentId,
+        enrollmentType: formData.enrollmentType || "PARENT_AND_CHILD",
+        studentFirstName: formData.studentFirstName,
+        studentLastName: formData.studentLastName,
+        studentLevel: formData.studentLevel || "3AS",
+        parentFirstName: formData.parentFirstName || "",
+        parentLastName: formData.parentLastName || "",
+        parentEmail: formData.parentEmail,
+        parentPhone: formData.parentPhone,
+        campus: formData.campus || "Campus Sidi Bel Abbès",
+        paymentMode: formData.paymentMode === "card" ? "VIREMENT_BARIDIMOB" : "GUICHET_ESPECES",
         offerIds: formData.offerIds,
-        paymentMode: "COMPTANT",
+        offerTitles: formData.offerTitles || [],
+        totalAmountDa: formData.totalAmountDa || 0,
       }),
     });
 
-    if (formData.paymentMode === "card" && enrollment?.payments?.[0]?.id) {
-      await gatewayFetch(`/payments/${enrollment.payments[0].id}/pay`, {
-        method: "POST",
-        token,
-        body: JSON.stringify({ method: "CARTE" }),
-      }).catch(() => {});
-    }
-
     return {
       success: true,
-      reference: enrollment?.reference || fallbackRef,
-      accessStatus: enrollment?.accessStatus || "NON_VALIDE_NON_AUTORISE",
+      reference: res?.reference || `PRE-${new Date().getFullYear()}`,
+      accessStatus: "EN_ATTENTE_VALIDATION",
+      message: res?.message,
     };
-  } catch {
+  } catch (err: any) {
     return {
-      success: true,
-      reference: fallbackRef,
+      success: false,
+      reference: "",
+      message: err?.message || "Erreur lors de l'envoi de votre pré-inscription.",
     };
   }
 }

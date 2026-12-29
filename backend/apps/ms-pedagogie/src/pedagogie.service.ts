@@ -480,7 +480,7 @@ export class PedagogieService {
           type: 'PRE_SESSION_REMINDER',
           title: 'Rappel classe inversée',
           message: `Votre enfant n'a pas encore consulté la ressource "${progress.material.title}" (${progress.material.subjectName}).`,
-          linkUrl: '/parent',
+          linkUrl: '/parent/cours',
         });
       }
     }
@@ -1174,7 +1174,7 @@ export class PedagogieService {
         type: 'grade',
         title: `Nouvelle note (${updated.student.firstName}) : ${numGrade}/${existing.assignment.maxPoints}`,
         message: `${updated.assignment.subject.name} — ${existing.assignment.title}`,
-        linkUrl: '/parent',
+        linkUrl: '/parent/notes?tab=notes',
       })),
     ];
 
@@ -1363,7 +1363,7 @@ export class PedagogieService {
               type: 'STUDENT_REPORT',
               title: `Nouveau bilan pédagogique (${created.period})`,
               message: `Un enseignant a publié un bilan pédagogique pour votre enfant.`,
-              linkUrl: '/parent/notes',
+              linkUrl: '/parent/notes?tab=bilans',
             })),
           ],
         });

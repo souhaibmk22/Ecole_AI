@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
+import { gatewayFetch } from "@/lib/api";
 import {
   ChevronLeft,
   ChevronRight,
@@ -218,8 +219,9 @@ export default function WeeklyTimetable({
   hideHeaderCreateButton = false,
 }: WeeklyTimetableProps) {
   const [weekOffset, setWeekOffset] = useState<number>(0);
+  const [monthOffset, setMonthOffset] = useState<number>(0);
   const [viewMode, setViewMode] = useState<"week" | "month">("week");
-  const [selectedDayMobile, setSelectedDayMobile] = useState<number>(0);
+  const [selectedDayMobile, setSelectedDayMobile] = useState<number>(new Date().getDay());
 
   // Modales
   const [selectedSessionDetail, setSelectedSessionDetail] = useState<LiveSession | null>(null);
@@ -234,6 +236,17 @@ export default function WeeklyTimetable({
   const [formDayIndex, setFormDayIndex] = useState(0);
   const [formStartTime, setFormStartTime] = useState("17:30");
   const [formEndTime, setFormEndTime] = useState("19:00");
+  const [formRoomId, setFormRoomId] = useState("");
+  const [rooms, setRooms] = useState<Array<{ id: string; name: string; campus?: string; capacity?: number; isVirtual?: boolean }>>([]);
+
+  useEffect(() => {
+    if (!isEditable) return;
+    gatewayFetch<any[]>("/scolarite/rooms", { timeoutMs: 3500 })
+      .then((res) => {
+        if (Array.isArray(res)) setRooms(res);
+      })
+      .catch(() => {});
+  }, [isEditable]);
 
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -249,6 +262,30 @@ export default function WeeklyTimetable({
     const day = now.getDay(); // 0 = Dimanche .. 6 = Samedi
     return new Date(now.getFullYear(), now.getMonth(), now.getDate() - day + weekOffset * 7, 0, 0, 0, 0);
   }, [weekOffset]);
+
+  // Détection temps réel de disponibilité des salles pour le jour/horaire choisi
+  const roomConflicts = useMemo(() => {
+    const map: Record<string, string> = {};
+    const targetDate = new Date(weekStart);
+    targetDate.setDate(targetDate.getDate() + formDayIndex);
+    const [sH, sM] = formStartTime.split(":").map(Number);
+    const [eH, eM] = formEndTime.split(":").map(Number);
+    const startMs = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), sH || 0, sM || 0).getTime();
+    const endMs = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), eH || 0, eM || 0).getTime();
+
+    for (const s of sessions) {
+      if (editingSession && s.id === editingSession.id) continue;
+      if (s.status === "CANCELLED") continue;
+      const rId = (s as any).roomId || (s as any).room?.id;
+      if (!rId) continue;
+      const sStart = new Date(s.startTime).getTime();
+      const sEnd = new Date(s.endTime).getTime();
+      if (startMs < sEnd && endMs > sStart) {
+        map[rId] = s.title || "Séance planifiée";
+      }
+    }
+    return map;
+  }, [sessions, weekStart, formDayIndex, formStartTime, formEndTime, editingSession]);
 
   // Jours avec leurs dates réelles
   const weekDaysWithDates = useMemo(() => {
@@ -325,6 +362,64 @@ export default function WeeklyTimetable({
     return `${h}h${m === "00" ? "00" : m}`;
   };
 
+  // Clé de date locale YYYY-MM-DD (évite tout décalage UTC)
+  const toDateKey = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+  // Métadonnées & grille du mois affiché (semaines algériennes : Dimanche → Samedi)
+  const monthMeta = useMemo(() => {
+    const now = new Date();
+    const firstOfMonth = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+    const year = firstOfMonth.getFullYear();
+    const month = firstOfMonth.getMonth();
+    const rawLabel = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" }).format(firstOfMonth);
+    const label = rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
+
+    const startDay = firstOfMonth.getDay(); // 0 = Dimanche .. 6 = Samedi
+    const gridStart = new Date(year, month, 1 - startDay);
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const totalCells = Math.ceil((startDay + daysInMonth) / 7) * 7;
+    const todayKey = toDateKey(now);
+
+    const cells = Array.from({ length: totalCells }, (_, idx) => {
+      const date = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + idx);
+      const key = toDateKey(date);
+      return {
+        date,
+        key,
+        dayNum: date.getDate(),
+        inCurrentMonth: date.getMonth() === month,
+        isToday: key === todayKey,
+      };
+    });
+
+    return { year, month, label, cells };
+  }, [monthOffset]);
+
+  // Indexation des sessions par jour calendaire (YYYY-MM-DD) pour la vue Mois
+  const sessionsByDateKey = useMemo(() => {
+    const map: Record<string, LiveSession[]> = {};
+    filteredSessions.forEach((s) => {
+      const key = toDateKey(new Date(s.startTime));
+      if (!map[key]) map[key] = [];
+      map[key].push(s);
+    });
+    Object.values(map).forEach((list) => {
+      list.sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
+    });
+    return map;
+  }, [filteredSessions]);
+
+  // Aller directement à la semaine d'une date choisie depuis la vue Mois
+  const handleJumpToDateWeek = (targetDate: Date) => {
+    const now = new Date();
+    const currentSunday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay());
+    const targetSunday = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate() - targetDate.getDay());
+    const diffWeeks = Math.round((targetSunday.getTime() - currentSunday.getTime()) / (1000 * 60 * 60 * 24 * 7));
+    setWeekOffset(diffWeeks);
+    setViewMode("week");
+  };
+
   // Ouvrir le formulaire pour créer un nouveau cours
   const handleOpenAddModal = (dayIdx: number = 0, defaultHour: number = 17) => {
     setEditingSession(null);
@@ -368,6 +463,12 @@ export default function WeeklyTimetable({
     const selectedSubject = availableSubjects.find((s) => s.id === formSubjectId);
     const selectedTeacher = availableTeachers.find((t) => t.id === formTeacherId);
     const selectedClass = availableClasses.find((c) => c.id === formClassId);
+    const selectedRoom = rooms.find((r) => r.id === formRoomId);
+
+    if (formRoomId && roomConflicts[formRoomId]) {
+      alert(`La salle sélectionnée est déjà occupée sur ce créneau par : ${roomConflicts[formRoomId]}`);
+      return;
+    }
 
     const targetDate = new Date(weekStart);
     targetDate.setDate(targetDate.getDate() + formDayIndex);
@@ -388,6 +489,8 @@ export default function WeeklyTimetable({
         title: formTitle,
         subjectId: formSubjectId,
         teacherId: formTeacherId,
+        room: selectedRoom ? { id: selectedRoom.id, name: selectedRoom.name } : editingSession.room,
+        roomName: selectedRoom?.name || editingSession.roomName,
         startTime: startDateTime.toISOString(),
         endTime: endDateTime.toISOString(),
         className: selectedClass?.name || editingSession.className,
@@ -422,9 +525,10 @@ export default function WeeklyTimetable({
         title: formTitle,
         subjectId: formSubjectId,
         teacherId: formTeacherId,
+        room: selectedRoom ? { id: selectedRoom.id, name: selectedRoom.name } : null,
         startTime: startDateTime.toISOString(),
         endTime: endDateTime.toISOString(),
-        roomName: `cours-${Date.now()}`,
+        roomName: selectedRoom?.name || `cours-${Date.now()}`,
         status: "SCHEDULED",
         createdAt: new Date().toISOString(),
         className: selectedClass?.name || "Classe",
@@ -504,30 +608,41 @@ export default function WeeklyTimetable({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setWeekOffset((prev) => prev - 1)}
+            onClick={() =>
+              viewMode === "month"
+                ? setMonthOffset((prev) => prev - 1)
+                : setWeekOffset((prev) => prev - 1)
+            }
             className="w-8 h-8 rounded-xl bg-blue-vlight hover:bg-slate-200 border border-navy/10 flex items-center justify-center text-navy transition-colors cursor-pointer"
-            title="Semaine précédente"
+            title={viewMode === "month" ? "Mois précédent" : "Semaine précédente"}
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
 
           <div className="text-sm font-black text-navy px-2 select-none">
-            {weekLabel}
+            {viewMode === "month" ? monthMeta.label : weekLabel}
           </div>
 
           <button
             type="button"
-            onClick={() => setWeekOffset((prev) => prev + 1)}
+            onClick={() =>
+              viewMode === "month"
+                ? setMonthOffset((prev) => prev + 1)
+                : setWeekOffset((prev) => prev + 1)
+            }
             className="w-8 h-8 rounded-xl bg-blue-vlight hover:bg-slate-200 border border-navy/10 flex items-center justify-center text-navy transition-colors cursor-pointer"
-            title="Semaine suivante"
+            title={viewMode === "month" ? "Mois suivant" : "Semaine suivante"}
           >
             <ChevronRight className="w-4 h-4" />
           </button>
 
-          {weekOffset !== 0 && (
+          {(viewMode === "month" ? monthOffset !== 0 : weekOffset !== 0) && (
             <button
               type="button"
-              onClick={() => setWeekOffset(0)}
+              onClick={() => {
+                if (viewMode === "month") setMonthOffset(0);
+                else setWeekOffset(0);
+              }}
               className="text-xs font-bold text-teal-dark hover:underline ml-2 cursor-pointer"
             >
               Aujourd&apos;hui
@@ -580,7 +695,87 @@ export default function WeeklyTimetable({
         </div>
       </div>
 
+      {/* VUE MOIS (Calendrier Dimanche → Samedi complet) */}
+      {viewMode === "month" && (
+        <div className="overflow-x-auto border border-navy/10 rounded-2xl bg-white shadow-2xs">
+          <div className="min-w-[700px]">
+            <div className="grid grid-cols-7 bg-blue-vlight/50 border-b border-navy/10 text-center py-2.5">
+              {DAYS.map((day) => (
+                <div
+                  key={day.key}
+                  className="text-xs font-black text-navy uppercase tracking-wider border-r last:border-r-0 border-navy/10"
+                >
+                  {day.label}
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-7">
+              {monthMeta.cells.map((cell) => {
+                const daySessions = sessionsByDateKey[cell.key] || [];
+                const visible = daySessions.slice(0, 3);
+                const hiddenCount = daySessions.length - visible.length;
+                return (
+                  <div
+                    key={cell.key}
+                    onClick={() => handleJumpToDateWeek(cell.date)}
+                    title={`Voir la semaine du ${cell.date.toLocaleDateString("fr-FR")}`}
+                    className={`min-h-[108px] p-2 border-r border-b border-navy/10 flex flex-col gap-1 cursor-pointer transition-colors ${
+                      cell.isToday
+                        ? "bg-teal-50/70"
+                        : cell.inCurrentMonth
+                        ? "bg-white hover:bg-blue-vlight/30"
+                        : "bg-slate-50/70 text-navy/35 hover:bg-slate-100/80"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-0.5">
+                      <span
+                        className={`text-xs font-black w-6 h-6 rounded-full flex items-center justify-center ${
+                          cell.isToday
+                            ? "bg-teal-600 text-white shadow-xs"
+                            : cell.inCurrentMonth
+                            ? "text-navy"
+                            : "text-navy/35"
+                        }`}
+                      >
+                        {cell.dayNum}
+                      </span>
+                      {daySessions.length > 0 && (
+                        <span className="text-[10px] font-bold text-navy/40">
+                          {daySessions.length}
+                        </span>
+                      )}
+                    </div>
+                    {visible.map((sess) => {
+                      const theme = getSubjectTheme(sess.subject?.name || sess.title);
+                      return (
+                        <button
+                          key={sess.id}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedSessionDetail(sess);
+                          }}
+                          className={`w-full text-left px-1.5 py-1 rounded-lg border text-[10px] font-bold truncate cursor-pointer ${theme.bg} ${theme.border} ${theme.text} hover:brightness-95`}
+                        >
+                          {formatTimeSlot(sess.startTime)} · {sess.subject?.name || sess.title}
+                        </button>
+                      );
+                    })}
+                    {hiddenCount > 0 && (
+                      <div className="text-[10px] font-black text-teal-dark pl-1">
+                        +{hiddenCount} autre(s)
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* NAVIGATION RAPIDE PAR JOUR SUR MOBILE */}
+      {viewMode === "week" && (
       <div className="md:hidden flex items-center gap-1.5 overflow-x-auto pb-1">
         {weekDaysWithDates.map((day) => (
           <button
@@ -598,8 +793,10 @@ export default function WeeklyTimetable({
           </button>
         ))}
       </div>
+      )}
 
       {/* GRILLE D'EMPLOI DU TEMPS TYPE FIGMA */}
+      {viewMode === "week" && (
       <div className="overflow-x-auto border border-navy/10 rounded-2xl bg-white shadow-2xs">
         <div className="min-w-[880px]">
           {/* Header des jours (Heures + Dimanche à Samedi = 8 colonnes) */}
@@ -723,7 +920,7 @@ export default function WeeklyTimetable({
                           </span>
                         </div>
 
-                        {/* Contexte : Classe ou Professeur */}
+                        {/* Contexte : Classe / Professeur / Salle */}
                         <div className="mt-1 text-[10px] text-navy/60 font-semibold truncate shrink-0">
                           {role === "PROF"
                             ? sess.className || "Groupe A"
@@ -731,6 +928,11 @@ export default function WeeklyTimetable({
                             ? `${sess.teacher.firstName} ${sess.teacher.lastName}`
                             : sess.className || "Cours en direct"}
                         </div>
+                        {((sess as any).room?.name || (sess.roomName && !sess.roomName.startsWith("ecole-ai-") && !sess.roomName.startsWith("cours-"))) && (
+                          <div className="text-[9px] font-bold text-teal-dark truncate shrink-0">
+                            📍 {(sess as any).room?.name || sess.roomName}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -740,6 +942,7 @@ export default function WeeklyTimetable({
           </div>
         </div>
       </div>
+      )}
 
       {/* LÉGENDE PÉDAGOGIQUE SOUS LA GRILLE */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs text-navy/60 font-medium">
@@ -810,6 +1013,19 @@ export default function WeeklyTimetable({
                 <span className="text-navy/60 font-semibold">Classe &amp; Groupe :</span>
                 <span className="font-bold">
                   {selectedSessionDetail.className || "Cycle Découverte"}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="text-navy/60 font-semibold">Salle / Lieu :</span>
+                <span className="font-bold text-teal-dark">
+                  {(selectedSessionDetail as any).room?.name
+                    ? `📍 ${(selectedSessionDetail as any).room.name}`
+                    : selectedSessionDetail.roomName &&
+                      !selectedSessionDetail.roomName.startsWith("ecole-ai-") &&
+                      !selectedSessionDetail.roomName.startsWith("cours-")
+                    ? `📍 ${selectedSessionDetail.roomName}`
+                    : "💻 Classe virtuelle / En ligne"}
                 </span>
               </div>
 
@@ -1052,6 +1268,30 @@ export default function WeeklyTimetable({
                     className="w-full px-3 py-2 rounded-xl border border-navy/15 text-xs text-navy focus:border-turquoise outline-none"
                   />
                 </div>
+              </div>
+
+              {/* Sélecteur de Salle avec disponibilité temps réel */}
+              <div>
+                <label className="text-xs font-bold text-navy block mb-1">
+                  Salle / Lieu (disponibilité en direct)
+                </label>
+                <select
+                  value={formRoomId}
+                  onChange={(e) => setFormRoomId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-navy/15 text-xs font-bold text-navy focus:border-turquoise outline-none cursor-pointer"
+                >
+                  <option value="">💻 Classe virtuelle / En ligne</option>
+                  {rooms.map((r) => {
+                    const conflictTitle = roomConflicts[r.id];
+                    return (
+                      <option key={r.id} value={r.id} disabled={Boolean(conflictTitle)}>
+                        {conflictTitle
+                          ? `⚠️ ${r.name} — Occupée (${conflictTitle})`
+                          : `✅ ${r.name} (${r.capacity || 30} pl.) — Disponible`}
+                      </option>
+                    );
+                  })}
+                </select>
               </div>
 
               <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-navy/10">

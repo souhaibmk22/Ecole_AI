@@ -53,7 +53,7 @@ export default async function AdminCoursPage() {
       teacher={activeProfile}
       assignedSubjects={assignedSubjects}
       initialMaterials={initialMaterials}
-      allClasses={allClasses.map((c) => ({ id: c.id, name: c.name }))}
+      allClasses={allClasses.map((c: any) => ({ id: c.id, name: c.name, levelCode: c.levelCode || null }))}
     />
   );
 }

@@ -17,6 +17,7 @@ import {
   Sparkle,
   Loader2,
 } from "lucide-react";
+import AdminRoomsPanel from "@/components/platform/AdminRoomsPanel";
 import {
   ClassItem,
   SubjectItem,
@@ -44,6 +45,7 @@ interface ClassesClientViewProps {
   initialEnrollments: EnrollmentItem[];
   availableTeachers: Profile[];
   availableStudents: Profile[];
+  token?: string | null;
 }
 
 export default function ClassesClientView({
@@ -52,7 +54,9 @@ export default function ClassesClientView({
   initialEnrollments,
   availableTeachers,
   availableStudents,
+  token,
 }: ClassesClientViewProps) {
+  const [topSection, setTopSection] = useState<"classes" | "rooms">("classes");
   const [classes, setClasses] = useState<ClassItem[]>(initialClasses);
   const [subjects, setSubjects] = useState<SubjectItem[]>(initialSubjects);
   const [enrollments, setEnrollments] = useState<EnrollmentItem[]>(initialEnrollments);
@@ -388,8 +392,39 @@ export default function ClassesClientView({
         </button>
       </div>
 
+      {/* Onglet Classes vs Salles & Occupation (pleine largeur) */}
+      <div className="bg-blue-vlight/80 p-1.5 rounded-2xl border border-navy/5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full">
+        <button
+          type="button"
+          onClick={() => setTopSection("classes")}
+          className={`flex-1 py-3 px-4 rounded-xl text-xs font-black cursor-pointer transition-all flex items-center justify-center gap-2 ${
+            topSection === "classes"
+              ? "bg-white text-navy shadow-md border border-navy/5 ring-1 ring-navy/10"
+              : "text-navy/60 hover:text-navy hover:bg-white/40"
+          }`}
+        >
+          <span>1. Classes &amp; Matières</span>
+          <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-navy/10 text-navy">
+            {classes.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setTopSection("rooms")}
+          className={`flex-1 py-3 px-4 rounded-xl text-xs font-black cursor-pointer transition-all flex items-center justify-center gap-2 ${
+            topSection === "rooms"
+              ? "bg-white text-navy shadow-md border border-navy/5 ring-1 ring-turquoise/30"
+              : "text-navy/60 hover:text-navy hover:bg-white/40"
+          }`}
+        >
+          <span>2. Salles &amp; Occupation</span>
+        </button>
+      </div>
+
+      {topSection === "rooms" && <AdminRoomsPanel token={token} />}
+
       {/* Main Grid: Left Classes List, Right Class Detail */}
-      {classes.length === 0 ? (
+      {topSection === "classes" && (classes.length === 0 ? (
         <div className="bg-white rounded-3xl p-12 text-center border border-navy/5 shadow-sm space-y-4">
           <div className="w-16 h-16 rounded-3xl bg-turquoise/10 text-turquoise flex items-center justify-center mx-auto">
             <BookOpen className="w-8 h-8" />
@@ -822,7 +857,7 @@ export default function ClassesClientView({
             </div>
           )}
         </div>
-      )}
+      ))}
 
       {/* MODALE : Créer une classe */}
       {createModalOpen && (

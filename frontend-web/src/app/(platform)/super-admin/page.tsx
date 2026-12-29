@@ -1,5 +1,6 @@
 import Link from "next/link";
 import StatCard from "@/components/platform/StatCard";
+import AdminDirectionBiPanel from "@/components/platform/AdminDirectionBiPanel";
 import { gatewayFetch } from "@/lib/api";
 import { getAuthToken } from "@/lib/auth/serverAuth";
 import { MOCK_SUPER_ADMIN_STATS } from "@/lib/mock/mockData";
@@ -150,6 +151,9 @@ export default async function SuperAdminDashboard() {
           </div>
         </div>
       </div>
+
+      {/* Tableau BI Direction avancé (temps réel PostgreSQL) */}
+      <AdminDirectionBiPanel token={token} />
     </div>
   );
 }

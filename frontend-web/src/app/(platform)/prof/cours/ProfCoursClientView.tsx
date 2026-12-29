@@ -37,7 +37,7 @@ interface ProfCoursClientViewProps {
   teacher: Profile;
   assignedSubjects: SubjectItem[];
   initialMaterials: CourseMaterial[];
-  allClasses?: { id: string; name: string }[];
+  allClasses?: { id: string; name: string; levelCode?: string | null }[];
   token?: string | null;
 }
 
@@ -127,34 +127,92 @@ export default function ProfCoursClientView({
   const [cameraOpen, setCameraOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
 
-  // Filtres principaux
+  // Filtres principaux (cascade Classe → Matière + validation via bouton « Appliquer »)
   const [selectedClassFilter, setSelectedClassFilter] = useState("all");
   const [selectedSubjectFilter, setSelectedSubjectFilter] = useState("all");
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<"all" | MaterialType>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [appliedFilters, setAppliedFilters] = useState({
+    classId: "all",
+    subject: "all",
+    search: "",
+  });
 
   const hasActiveFilters =
     selectedClassFilter !== "all" ||
     selectedSubjectFilter !== "all" ||
     selectedTypeFilter !== "all" ||
-    searchQuery.trim() !== "";
+    searchQuery.trim() !== "" ||
+    appliedFilters.classId !== "all" ||
+    appliedFilters.subject !== "all" ||
+    appliedFilters.search.trim() !== "";
+
+  const hasPendingFilterChanges =
+    selectedClassFilter !== appliedFilters.classId ||
+    selectedSubjectFilter !== appliedFilters.subject ||
+    searchQuery !== appliedFilters.search;
+
+  const handleApplyFilters = () => {
+    setAppliedFilters({
+      classId: selectedClassFilter,
+      subject: selectedSubjectFilter,
+      search: searchQuery,
+    });
+  };
 
   const resetAllFilters = () => {
     setSelectedClassFilter("all");
     setSelectedSubjectFilter("all");
     setSelectedTypeFilter("all");
     setSearchQuery("");
+    setAppliedFilters({
+      classId: "all",
+      subject: "all",
+      search: "",
+    });
   };
 
-  // Matières disponibles pour le filtre selon la classe sélectionnée
+  const materialMatchesClass = (m: CourseMaterial, classId: string) => {
+    if (classId === "all") return true;
+    const clsObj = allClasses.find((c) => c.id === classId);
+    const sub = assignedSubjects.find((s) => s.id === m.subjectId);
+    if (sub?.classGroupId === classId) return true;
+    if (clsObj?.levelCode && (sub as any)?.levelCode === clsObj.levelCode) return true;
+    if (
+      clsObj &&
+      m.className &&
+      m.className.trim().toLowerCase() === clsObj.name.trim().toLowerCase()
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  // Matières disponibles pour le filtre selon la classe sélectionnée (cascade stricte)
   const distinctSubjectNames = Array.from(
     new Set(assignedSubjects.map((s) => s.name.trim()))
   ).sort((a, b) => a.localeCompare(b, "fr"));
 
+  const selectedFilterClassObj = allClasses.find((c) => c.id === selectedClassFilter);
+  const materialSubjectIdsInSelectedClass = new Set(
+    selectedClassFilter === "all"
+      ? []
+      : materials
+          .filter((m) => materialMatchesClass(m, selectedClassFilter))
+          .map((m) => m.subjectId)
+  );
+
   const availableSubjectsInSelectedClass =
     selectedClassFilter === "all"
       ? []
-      : assignedSubjects.filter((s) => s.classGroupId === selectedClassFilter);
+      : assignedSubjects.filter(
+          (s) =>
+            s.classGroupId === selectedClassFilter ||
+            materialSubjectIdsInSelectedClass.has(s.id) ||
+            (selectedFilterClassObj?.levelCode &&
+              (s as any).levelCode &&
+              (s as any).levelCode === selectedFilterClassObj.levelCode)
+        );
 
   // Matières disponibles dans la modale selon la classe choisie
   const availableSubjectsForModal = assignedSubjects.filter(
@@ -173,27 +231,26 @@ export default function ProfCoursClientView({
   };
 
   const filteredMaterials = materials.filter((m) => {
-    // Filtre par classe
-    if (selectedClassFilter !== "all") {
-      const sub = assignedSubjects.find((s) => s.id === m.subjectId);
-      if (sub && sub.classGroupId !== selectedClassFilter) return false;
+    // Filtre par classe (appliqué uniquement après clic sur « Appliquer »)
+    if (appliedFilters.classId !== "all") {
+      if (!materialMatchesClass(m, appliedFilters.classId)) return false;
     }
     // Filtre par matière
-    if (selectedSubjectFilter !== "all") {
-      if (selectedClassFilter === "all") {
+    if (appliedFilters.subject !== "all") {
+      if (appliedFilters.classId === "all") {
         // Filtre par nom de matière distinct
         const subName = m.subject?.name || assignedSubjects.find((s) => s.id === m.subjectId)?.name;
-        if (subName !== selectedSubjectFilter) return false;
+        if (subName !== appliedFilters.subject) return false;
       } else {
         // Filtre par ID de matière spécifique dans la classe
-        if (m.subjectId !== selectedSubjectFilter) return false;
+        if (m.subjectId !== appliedFilters.subject) return false;
       }
     }
     // Filtre par type/format
     if (selectedTypeFilter !== "all" && m.materialType !== selectedTypeFilter) return false;
     // Filtre de recherche textuelle
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
+    if (appliedFilters.search.trim()) {
+      const q = appliedFilters.search.toLowerCase().trim();
       const matchTitle = m.title.toLowerCase().includes(q);
       const matchDesc = m.description?.toLowerCase().includes(q);
       const matchSub = m.subject?.name?.toLowerCase().includes(q);
@@ -204,8 +261,8 @@ export default function ProfCoursClientView({
   });
 
   // Nom de la classe et matière actuellement filtrée
-  const currentFilteredClassObj = distinctClasses.find((c) => c.id === selectedClassFilter);
-  const currentFilteredSubjectObj = assignedSubjects.find((s) => s.id === selectedSubjectFilter);
+  const currentFilteredClassObj = distinctClasses.find((c) => c.id === appliedFilters.classId);
+  const currentFilteredSubjectObj = assignedSubjects.find((s) => s.id === appliedFilters.subject);
 
   // 1. Publier une ressource
   const handleCreateMaterial = async (e: React.FormEvent) => {
@@ -344,15 +401,28 @@ export default function ProfCoursClientView({
             </h3>
           </div>
 
-          {hasActiveFilters && (
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
             <button
-              onClick={resetAllFilters}
-              className="text-xs font-bold text-orange hover:text-orange/80 flex items-center gap-1.5 cursor-pointer self-start sm:self-auto bg-orange/5 px-3 py-1 rounded-xl border border-orange/20 transition-colors"
+              type="button"
+              onClick={handleApplyFilters}
+              className={`px-4 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer shadow-xs ${
+                hasPendingFilterChanges
+                  ? "bg-orange hover:bg-orange/90 text-white"
+                  : "bg-navy hover:bg-navy/90 text-white"
+              }`}
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Réinitialiser les filtres</span>
+              Appliquer
             </button>
-          )}
+            {hasActiveFilters && (
+              <button
+                onClick={resetAllFilters}
+                className="text-xs font-bold text-orange hover:text-orange/80 flex items-center gap-1.5 cursor-pointer bg-orange/5 px-3 py-1.5 rounded-xl border border-orange/20 transition-colors"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Réinitialiser</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Ligne 1 : Classe, Matière et Recherche */}
@@ -399,7 +469,8 @@ export default function ProfCoursClientView({
               <select
                 value={selectedSubjectFilter}
                 onChange={(e) => setSelectedSubjectFilter(e.target.value)}
-                className={`w-full px-4 py-3 rounded-2xl text-xs font-bold transition-all border outline-none cursor-pointer appearance-none ${
+                disabled={selectedClassFilter !== "all" && availableSubjectsInSelectedClass.length === 0}
+                className={`w-full px-4 py-3 rounded-2xl text-xs font-bold transition-all border outline-none cursor-pointer appearance-none disabled:opacity-50 ${
                   selectedSubjectFilter !== "all"
                     ? "bg-teal-50/70 border-turquoise text-teal-dark font-black shadow-xs"
                     : "bg-blue-vlight/40 border-navy/10 text-navy hover:border-navy/20"
@@ -408,7 +479,9 @@ export default function ProfCoursClientView({
                 <option value="all">
                   {selectedClassFilter === "all"
                     ? "📚 Toutes mes matières"
-                    : "📚 Toutes les matières de la classe"}
+                    : availableSubjectsInSelectedClass.length === 0
+                    ? "Aucune matière pour cette classe"
+                    : `📚 Matières de la classe (${availableSubjectsInSelectedClass.length})`}
                 </option>
                 {selectedClassFilter === "all"
                   ? distinctSubjectNames.map((name) => (
@@ -432,7 +505,7 @@ export default function ProfCoursClientView({
           <div className="sm:col-span-4">
             <label className="block text-[11px] font-bold text-navy/60 uppercase mb-1.5 flex items-center gap-1.5">
               <Search className="w-3.5 h-3.5 text-navy/40" />
-              <span>3. Recherche Instantanée</span>
+              <span>3. Recherche (Entrée ou Appliquer)</span>
             </label>
             <div className="relative">
               <Search className="w-4 h-4 text-navy/40 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -441,6 +514,12 @@ export default function ProfCoursClientView({
                 placeholder="Titre, polycopié, auteur..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleApplyFilters();
+                  }
+                }}
                 className="w-full pl-10 pr-9 py-3 bg-blue-vlight/40 border border-navy/10 rounded-2xl text-xs font-medium text-navy placeholder:text-navy/40 outline-none focus:border-turquoise focus:bg-white transition-all"
               />
               {searchQuery && (

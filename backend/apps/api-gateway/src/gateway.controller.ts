@@ -430,6 +430,20 @@ export class GatewayController {
     });
   }
 
+  @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
+  @Patch('enrollments/:id/discount')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  @ApiOperation({ summary: 'Appliquer ou modifier une réduction / remise (en DA) sur une inscription' })
+  updateDiscount(@Param('id') id: string, @Body() body: any) {
+    return this.sendRpc(this.inscriptionClient, INSCRIPTION_PATTERNS.UPDATE_DISCOUNT, {
+      enrollmentId: id,
+      discountAmountDa: Number(body.discountAmountDa ?? 0),
+      discountReason: body.discountReason ? String(body.discountReason).trim() : null,
+      adminId: body.adminId,
+    });
+  }
+
   // ==================== MS-SCOLARITE (E06, E07, E08, E15) ====================
 
   @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
@@ -507,6 +521,30 @@ export class GatewayController {
   @Get('scolarite/rooms')
   listRooms() {
     return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.LIST_ROOMS, {});
+  }
+
+  @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
+  @Post('scolarite/rooms')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  createRoom(@Body() body: any) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.CREATE_ROOM, body);
+  }
+
+  @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
+  @Patch('scolarite/rooms/:id')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  updateRoom(@Param('id') id: string, @Body() body: any) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.UPDATE_ROOM, { id, ...body });
+  }
+
+  @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
+  @Delete('scolarite/rooms/:id')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  deleteRoom(@Param('id') id: string) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.DELETE_ROOM, { id });
   }
 
   @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
@@ -1260,5 +1298,160 @@ export class GatewayController {
   @Roles('ETUDIANT', 'PARENT', 'SUPER_ADMIN', 'DIRECTION', 'ADMIN')
   createEvaluation(@Body() body: any) {
     return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.CREATE_EVALUATION, body);
+  }
+
+  @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
+  @Post('scolarite/teacher-absence-alert')
+  @UseGuards(JwtRolesGuard)
+  @Roles('PROF', 'SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  @ApiOperation({ summary: 'Déclaration urgente d’absence ou retard par un enseignant' })
+  async reportTeacherAbsenceAlert(@Body() body: any) {
+    const res = await this.sendRpc(
+      this.scolariteClient,
+      SCOLARITE_PATTERNS.REPORT_TEACHER_ABSENCE_ALERT,
+      body,
+    );
+    this.realtime.emitNotificationRefresh('teacher_urgent_absence');
+    return res;
+  }
+
+  @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
+  @Get('scolarite/teachers/:id/payroll-summary')
+  @UseGuards(JwtRolesGuard)
+  @Roles('PROF', 'SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  @ApiOperation({ summary: 'Synthèse des heures effectuées et paiements d’un enseignant (DA)' })
+  getTeacherPayrollSummary(@Param('id') id: string) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.GET_TEACHER_PAYROLL_SUMMARY, {
+      teacherId: id,
+    });
+  }
+
+  @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
+  @Post('scolarite/teacher-contracts')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  @ApiOperation({ summary: 'Créer ou mettre à jour le contrat / taux horaire (DA) d’un enseignant' })
+  upsertTeacherContract(@Body() body: any) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.UPSERT_TEACHER_CONTRACT, body);
+  }
+
+  @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
+  @Post('scolarite/teacher-payments')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  @ApiOperation({ summary: 'Générer une fiche de paiement enseignant (DA)' })
+  createTeacherPayment(@Body() body: any) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.CREATE_TEACHER_PAYMENT, body);
+  }
+
+  @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
+  @Patch('scolarite/teacher-payments/:id/pay')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  @ApiOperation({ summary: 'Marquer un paiement enseignant comme PAYÉ' })
+  markTeacherPaymentPaid(@Param('id') id: string, @Body() body: any) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.MARK_TEACHER_PAYMENT_PAID, {
+      id,
+      method: body.method,
+      reference: body.reference,
+      recordedById: body.recordedById,
+    });
+  }
+
+  @ApiTags('Scolarité, Planning & Présences (MS-Scolarite)')
+  @Get('scolarite/direction-bi')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  @ApiOperation({ summary: 'Indicateurs BI avancés pour la Direction (données réelles)' })
+  getDirectionBi() {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.GET_DIRECTION_BI, {});
+  }
+
+  @ApiTags('Métriques Vitrine')
+  @Post('metrics/visit')
+  @ApiOperation({ summary: 'Enregistrer une visite de la vitrine publique' })
+  recordSiteVisit() {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.RECORD_SITE_VISIT, {});
+  }
+
+  @ApiTags('Métriques Vitrine')
+  @Get('metrics/visits')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  @ApiOperation({ summary: 'Compteur total et du jour des visites vitrine' })
+  getSiteVisits() {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.GET_SITE_VISITS, {});
+  }
+
+  @ApiTags('Vitrine Publique')
+  @Post('public/contact')
+  @ApiOperation({ summary: 'Envoyer un message depuis le formulaire de contact public' })
+  async submitPublicContact(@Body() body: any) {
+    const res = await this.sendRpc(
+      this.scolariteClient,
+      SCOLARITE_PATTERNS.SUBMIT_PUBLIC_CONTACT,
+      body,
+    );
+    this.realtime.emitNotificationRefresh('public_contact');
+    return res;
+  }
+
+  @ApiTags('Vitrine Publique')
+  @Post('public/teacher-application')
+  @ApiOperation({ summary: 'Soumettre une candidature enseignant depuis la vitrine' })
+  async submitTeacherApplication(@Body() body: any) {
+    const res = await this.sendRpc(
+      this.scolariteClient,
+      SCOLARITE_PATTERNS.SUBMIT_TEACHER_APPLICATION,
+      body,
+    );
+    this.realtime.emitNotificationRefresh('public_teacher_application');
+    return res;
+  }
+
+  @ApiTags('Vitrine Publique')
+  @Get('scolarite/public-inquiries')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  @ApiOperation({ summary: 'Lister les messages de contact et candidatures enseignants reçus' })
+  listPublicInquiries() {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.LIST_PUBLIC_INQUIRIES, {});
+  }
+
+  @ApiTags('Vitrine Publique')
+  @Post('public/pre-enrollment')
+  @ApiOperation({ summary: 'Soumettre une pré-inscription depuis le panier vitrine (en attente validation Admin)' })
+  async submitPreEnrollment(@Body() body: any) {
+    const res = await this.sendRpc(
+      this.scolariteClient,
+      SCOLARITE_PATTERNS.SUBMIT_PRE_ENROLLMENT,
+      body,
+    );
+    this.realtime.emitNotificationRefresh('public_pre_enrollment');
+    return res;
+  }
+
+  @ApiTags('Vitrine Publique')
+  @Post('scolarite/pre-enrollments/:id/approve')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  @ApiOperation({ summary: 'Valider une pré-inscription, créer comptes Parent/Élève et envoyer les accès par email' })
+  approvePreEnrollment(@Param('id') id: string, @Body() body: any) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.APPROVE_PRE_ENROLLMENT, {
+      id,
+      adminId: body?.adminId,
+    });
+  }
+
+  @ApiTags('Vitrine Publique')
+  @Post('scolarite/pre-enrollments/:id/reject')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  @ApiOperation({ summary: 'Refuser une pré-inscription vitrine' })
+  rejectPreEnrollment(@Param('id') id: string, @Body() body: any) {
+    return this.sendRpc(this.scolariteClient, SCOLARITE_PATTERNS.REJECT_PRE_ENROLLMENT, {
+      id,
+      adminId: body?.adminId,
+    });
   }
 }

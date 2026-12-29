@@ -92,7 +92,7 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
           sectionTitle: "Gestion Scolaire & Directs",
           items: [
             { label: "Utilisateurs", href: "/admin/utilisateurs", icon: Users },
-            { label: "Classes & Matières", href: "/admin/classes", icon: GraduationCap },
+            { label: "Classes, Matières & Salles", href: "/admin/classes", icon: GraduationCap },
             { label: "Planning & Directs", href: "/admin/planning", icon: Calendar },
             { label: "Présences & Émargements", href: "/admin/presences", icon: Award },
           ],
@@ -137,7 +137,7 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
           sectionTitle: "Gestion Scolaire & Directs",
           items: [
             { label: "Utilisateurs", href: "/admin/utilisateurs", icon: Users },
-            { label: "Classes & Matières", href: "/admin/classes", icon: GraduationCap },
+            { label: "Classes, Matières & Salles", href: "/admin/classes", icon: GraduationCap },
             { label: "Planning & Directs", href: "/admin/planning", icon: Calendar },
             { label: "Présences & Émargements", href: "/admin/presences", icon: Award },
           ],
@@ -161,7 +161,7 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
           items: [
             { label: "Tableau de bord", href: "/prof", icon: LayoutDashboard },
             { label: "Planning & Directs", href: "/prof/planning", icon: Calendar },
-            { label: "Mes Disponibilités", href: "/prof/disponibilites", icon: Clock },
+            { label: "Disponibilités & Présences", href: "/prof/disponibilites", icon: Clock },
           ],
         },
         {
@@ -169,6 +169,8 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
           items: [
             { label: "Devoirs & Corrections", href: "/prof/devoirs", icon: FileCheck },
             { label: "Supports de Cours", href: "/prof/cours", icon: BookOpen },
+            { label: "Bilans, Avis & Absence", href: "/prof/bilans", icon: Award },
+            { label: "Mes Paiements", href: "/prof/paiements", icon: CreditCard },
           ],
         },
         {

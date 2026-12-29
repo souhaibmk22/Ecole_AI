@@ -68,7 +68,43 @@ export default function ProfPlanningClientView({
   );
   const [activeMeetingSession, setActiveMeetingSession] = useState<AdminMeeting | null>(null);
   const [selectedMeetingReplay, setSelectedMeetingReplay] = useState<AdminMeeting | null>(null);
-  const [profViewMode, setProfViewMode] = useState<"timetable" | "cards">("timetable");
+  const [profViewMode, setProfViewMode] = useState<"timetable" | "cards" | "history">("timetable");
+  const [histClass, setHistClass] = useState("ALL");
+  const [histSubject, setHistSubject] = useState("ALL");
+  const [histPeriod, setHistPeriod] = useState("ALL");
+  const [histApplied, setHistApplied] = useState({ className: "ALL", subject: "ALL", period: "ALL" });
+
+  const pastProfSessions = sessions
+    .filter((s) => s.status === "ENDED" || (s.endTime && new Date(s.endTime).getTime() < Date.now()))
+    .sort((a, b) => new Date(b.startTime || 0).getTime() - new Date(a.startTime || 0).getTime());
+
+  const histClasses = Array.from(
+    new Set(pastProfSessions.map((s) => s.className || s.subject?.className).filter(Boolean))
+  ) as string[];
+
+  const histSubjectsForClass = Array.from(
+    new Set(
+      pastProfSessions
+        .filter((s) => histClass === "ALL" || (s.className || s.subject?.className) === histClass)
+        .map((s) => s.subject?.name)
+        .filter(Boolean)
+    )
+  ) as string[];
+
+  const filteredHistSessions = pastProfSessions.filter((s) => {
+    const cls = s.className || s.subject?.className || "";
+    if (histApplied.className !== "ALL" && cls !== histApplied.className) return false;
+    if (histApplied.subject !== "ALL" && (s.subject?.name || "") !== histApplied.subject) return false;
+    if (histApplied.period !== "ALL" && s.startTime) {
+      const d = new Date(s.startTime).getTime();
+      const now = Date.now();
+      const days = (now - d) / 86400000;
+      if (histApplied.period === "7D" && days > 7) return false;
+      if (histApplied.period === "30D" && days > 30) return false;
+      if (histApplied.period === "90D" && days > 90) return false;
+    }
+    return true;
+  });
 
   const handleSelectPlanningTab = (tab: "courses" | "meetings") => {
     setPlanningTab(tab);
@@ -824,6 +860,18 @@ export default function ProfPlanningClientView({
                   >
                     📋 Liste des Directs ({sessions.length})
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setProfViewMode("history")}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                      profViewMode === "history"
+                        ? "bg-turquoise text-white shadow-xs"
+                        : "text-navy/60 hover:text-navy"
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5 inline mr-1" />
+                    Historique ({pastProfSessions.length})
+                  </button>
                 </div>
 
                 <button
@@ -835,6 +883,151 @@ export default function ProfPlanningClientView({
                   <span>Programmer un cours</span>
                 </button>
               </div>
+
+              {/* VUE 3 : HISTORIQUE D'ENSEIGNEMENT */}
+              {profViewMode === "history" && (
+                <div className="bg-white rounded-3xl p-6 border border-navy/10 shadow-sm space-y-4">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-lg font-black text-navy">Historique d&apos;enseignement</h2>
+                      <p className="text-xs text-navy/60">
+                        Séances déjà passées ou dispensées, durée réelle, présence et replays.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={histClass}
+                        onChange={(e) => {
+                          setHistClass(e.target.value);
+                          setHistSubject("ALL");
+                        }}
+                        className="px-3 py-2 bg-slate-50 border border-navy/15 rounded-xl text-xs font-bold text-navy cursor-pointer"
+                      >
+                        <option value="ALL">Toutes mes classes</option>
+                        {histClasses.map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={histSubject}
+                        onChange={(e) => setHistSubject(e.target.value)}
+                        className="px-3 py-2 bg-slate-50 border border-navy/15 rounded-xl text-xs font-bold text-navy cursor-pointer"
+                      >
+                        <option value="ALL">Toutes mes matières</option>
+                        {histSubjectsForClass.map((sub) => (
+                          <option key={sub} value={sub}>{sub}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={histPeriod}
+                        onChange={(e) => setHistPeriod(e.target.value)}
+                        className="px-3 py-2 bg-slate-50 border border-navy/15 rounded-xl text-xs font-bold text-navy cursor-pointer"
+                      >
+                        <option value="ALL">Toute période</option>
+                        <option value="7D">7 derniers jours</option>
+                        <option value="30D">30 derniers jours</option>
+                        <option value="90D">3 derniers mois</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHistApplied({ className: histClass, subject: histSubject, period: histPeriod })
+                        }
+                        className="px-4 py-2 rounded-xl bg-navy hover:bg-navy/90 text-white text-xs font-black cursor-pointer"
+                      >
+                        Appliquer
+                      </button>
+                    </div>
+                  </div>
+
+                  {filteredHistSessions.length === 0 ? (
+                    <p className="text-xs text-navy/50 text-center py-10 bg-slate-50 border border-dashed border-navy/15 rounded-2xl">
+                      Aucune séance terminée pour ces filtres.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto border border-navy/10 rounded-2xl">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-blue-vlight/60 text-[10px] font-black uppercase text-navy/60 border-b border-navy/10">
+                            <th className="py-3 px-4">Séance / Matière</th>
+                            <th className="py-3 px-4">Classe</th>
+                            <th className="py-3 px-4">Date &amp; Durée</th>
+                            <th className="py-3 px-4 text-center">Élèves présents</th>
+                            <th className="py-3 px-4">Ma présence</th>
+                            <th className="py-3 px-4 text-right">Replay</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-navy/5 text-xs">
+                          {filteredHistSessions.map((sess) => {
+                            const durH =
+                              sess.startTime && sess.endTime
+                                ? Math.max(
+                                    0.5,
+                                    Math.round(
+                                      ((new Date(sess.endTime).getTime() - new Date(sess.startTime).getTime()) /
+                                        3600000) *
+                                        100
+                                    ) / 100
+                                  )
+                                : 1;
+                            const presentCount = (sess.attendance || []).filter(
+                              (a: any) => a.present || a.status === "PRESENT" || a.status === "RETARD"
+                            ).length;
+                            const tp = (sess as any).teacherPresence || "PRESENT";
+                            return (
+                              <tr key={sess.id} className="hover:bg-slate-50/70">
+                                <td className="py-3 px-4">
+                                  <div className="font-bold text-navy">{sess.title}</div>
+                                  <div className="text-[11px] text-navy/50">{sess.subject?.name || "—"}</div>
+                                </td>
+                                <td className="py-3 px-4 text-navy/70">{sess.className || sess.subject?.className || "—"}</td>
+                                <td className="py-3 px-4 text-navy/70">
+                                  {sess.startTime
+                                    ? new Date(sess.startTime).toLocaleDateString("fr-FR", {
+                                        day: "2-digit",
+                                        month: "short",
+                                        year: "numeric",
+                                      })
+                                    : "—"}{" "}
+                                  • <strong>{durH} h</strong>
+                                </td>
+                                <td className="py-3 px-4 text-center font-bold text-navy">{presentCount}</td>
+                                <td className="py-3 px-4">
+                                  <span
+                                    className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
+                                      tp === "PRESENT"
+                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                        : tp === "RETARD"
+                                        ? "bg-amber-50 text-amber-700 border-amber-200"
+                                        : "bg-red-50 text-red-700 border-red-200"
+                                    }`}
+                                  >
+                                    {tp}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-right">
+                                  {sess.replayUrl ? (
+                                    <a
+                                      href={sess.replayUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-turquoise/10 text-teal-dark text-[11px] font-black hover:bg-turquoise/20"
+                                    >
+                                      <Play className="w-3 h-3 fill-current" /> Replay
+                                    </a>
+                                  ) : (
+                                    <span className="text-navy/30 text-[11px]">—</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* VUE 1 : GRILLE EMPLOI DU TEMPS HEBDOMADAIRE (FIGMA MAQUETTE) */}
               {profViewMode === "timetable" && (

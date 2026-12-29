@@ -25,6 +25,7 @@ import {
 import { formatDa, gatewayFetch } from "@/lib/api";
 import StatCard from "@/components/platform/StatCard";
 import ReceiptPrintModal from "@/components/platform/ReceiptPrintModal";
+import AdminTeacherPayrollPanel from "@/components/platform/AdminTeacherPayrollPanel";
 import EnrollmentDocumentsPanel from "@/components/platform/EnrollmentDocumentsPanel";
 
 type AccessStatus =
@@ -64,7 +65,7 @@ export default function AdminCaisseClientView({
   adminId,
   token,
 }: AdminCaisseClientViewProps) {
-  const [tab, setTab] = useState<"guichet" | "finances">(
+  const [tab, setTab] = useState<"guichet" | "finances" | "teacher-payroll">(
     canViewGlobalFinance ? defaultTab : "guichet"
   );
   const [enrollments, setEnrollments] = useState<any[]>(initialEnrollments);
@@ -78,6 +79,7 @@ export default function AdminCaisseClientView({
   const [loading, setLoading] = useState(false);
   const [receiptId, setReceiptId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [payrollRefreshKey, setPayrollRefreshKey] = useState(0);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -134,6 +136,36 @@ export default function AdminCaisseClientView({
       showToast(err?.message || "Erreur lors de la vérification des retards.");
     } finally {
       setCheckingOverdue(false);
+    }
+  };
+
+  const [discountDrafts, setDiscountDrafts] = useState<Record<string, { amount: string; reason: string }>>({});
+
+  const handleSaveDiscount = async (enrollment: any) => {
+    const draft = discountDrafts[enrollment.id] ?? {
+      amount: String(enrollment.discountAmountDa || 0),
+      reason: enrollment.discountReason || "",
+    };
+    const amountNum = Math.max(0, Math.min(Number(draft.amount) || 0, enrollment.totalAmountDa || 0));
+    setBusyId(`disc-${enrollment.id}`);
+    try {
+      await gatewayFetch(`/enrollments/${enrollment.id}/discount`, {
+        method: "PATCH",
+        token,
+        body: JSON.stringify({
+          discountAmountDa: amountNum,
+          discountReason: draft.reason.trim() || null,
+          adminId,
+        }),
+      });
+      showToast(
+        amountNum > 0
+          ? `Remise de ${formatDa(amountNum)} appliquée !`
+          : "Remise retirée."
+      );
+      await refreshAll();
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -230,22 +262,30 @@ export default function AdminCaisseClientView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+          {tab !== "teacher-payroll" && (
+            <button
+              type="button"
+              disabled={checkingOverdue}
+              onClick={handleCheckOverdue}
+              className="inline-flex items-center gap-2 rounded-2xl bg-amber-50 hover:bg-amber-100 border border-amber-200 px-4 py-3 text-xs font-black text-amber-900 cursor-pointer disabled:opacity-50"
+            >
+              {checkingOverdue ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-600" />
+              )}
+              <span>Vérifier retards (F13.13)</span>
+            </button>
+          )}
           <button
             type="button"
-            disabled={checkingOverdue}
-            onClick={handleCheckOverdue}
-            className="inline-flex items-center gap-2 rounded-2xl bg-amber-50 hover:bg-amber-100 border border-amber-200 px-4 py-3 text-xs font-black text-amber-900 cursor-pointer disabled:opacity-50"
-          >
-            {checkingOverdue ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 text-amber-600" />
-            )}
-            <span>Vérifier retards (F13.13)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => refreshAll()}
+            onClick={() => {
+              if (tab === "teacher-payroll") {
+                setPayrollRefreshKey((k) => k + 1);
+              } else {
+                refreshAll();
+              }
+            }}
             className="inline-flex items-center gap-2 rounded-2xl bg-white border border-navy/10 hover:bg-slate-50 px-4 py-3 text-xs font-bold text-navy cursor-pointer"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
@@ -254,13 +294,23 @@ export default function AdminCaisseClientView({
         </div>
       </div>
 
-      {/* Onglets */}
+      {/* Onglets pleine largeur */}
       {canViewGlobalFinance && (
-        <div className="flex flex-wrap gap-2 bg-white p-1.5 rounded-2xl border border-navy/10 shadow-xs w-fit">
+        <div className="flex flex-col sm:flex-row gap-2 bg-white p-1.5 rounded-2xl border border-navy/10 shadow-xs w-full">
+          <button
+            type="button"
+            onClick={() => setTab("finances")}
+            className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black cursor-pointer transition-all ${
+              tab === "finances" ? "bg-navy text-white shadow-xs" : "text-navy/70 hover:bg-[#f4f7f9]"
+            }`}
+          >
+            <BarChart3 className="w-4 h-4 text-orange" />
+            <span>Bilan Financier &amp; Impayés (DA)</span>
+          </button>
           <button
             type="button"
             onClick={() => setTab("guichet")}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black cursor-pointer transition-all ${
+            className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black cursor-pointer transition-all ${
               tab === "guichet" ? "bg-navy text-white shadow-xs" : "text-navy/70 hover:bg-[#f4f7f9]"
             }`}
           >
@@ -269,19 +319,23 @@ export default function AdminCaisseClientView({
           </button>
           <button
             type="button"
-            onClick={() => setTab("finances")}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black cursor-pointer transition-all ${
-              tab === "finances" ? "bg-navy text-white shadow-xs" : "text-navy/70 hover:bg-[#f4f7f9]"
+            onClick={() => setTab("teacher-payroll")}
+            className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black cursor-pointer transition-all ${
+              tab === "teacher-payroll" ? "bg-navy text-white shadow-xs" : "text-navy/70 hover:bg-[#f4f7f9]"
             }`}
           >
-            <BarChart3 className="w-4 h-4 text-orange" />
-            <span>Bilan Financier &amp; Impayés (DA)</span>
+            <Wallet className="w-4 h-4 text-emerald-400" />
+            <span>Paie Enseignants (DA)</span>
           </button>
         </div>
       )}
 
+      {canViewGlobalFinance && tab === "teacher-payroll" && (
+        <AdminTeacherPayrollPanel token={token} adminId={adminId} refreshKey={payrollRefreshKey} />
+      )}
+
       {/* KPIs globaux : réservés strictement à la Direction */}
-      {canViewGlobalFinance && (
+      {canViewGlobalFinance && tab !== "teacher-payroll" && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           <StatCard
             title="Chiffre Facturé"
@@ -314,7 +368,7 @@ export default function AdminCaisseClientView({
         </div>
       )}
 
-      {tab === "guichet" || !canViewGlobalFinance ? (
+      {tab !== "teacher-payroll" && (tab === "guichet" || !canViewGlobalFinance ? (
         <div className="space-y-4">
           {/* Barre de filtres */}
           <div className="bg-white rounded-3xl p-4 border border-navy/10 shadow-sm flex flex-wrap items-center gap-3">
@@ -397,9 +451,69 @@ export default function AdminCaisseClientView({
                             {enr.sessionsRemaining ?? 0} / {enr.sessionsTotal ?? 0} séance(s) restante(s)
                           </span>
                           <span className="font-black text-navy">
-                            Total : {formatDa(enr.totalAmountDa)} (Payé :{" "}
+                            Total : {formatDa(enr.totalAmountDa)}
+                            {(enr.discountAmountDa || 0) > 0 && (
+                              <>
+                                {" "}
+                                <span className="text-emerald-700">
+                                  (− {formatDa(enr.discountAmountDa)}{enr.discountReason ? ` ${enr.discountReason}` : ""})
+                                </span>{" "}
+                                • Net :{" "}
+                                <span className="text-orange">
+                                  {formatDa(Math.max(0, (enr.totalAmountDa || 0) - (enr.discountAmountDa || 0)))}
+                                </span>
+                              </>
+                            )}{" "}
+                            (Payé :{" "}
                             <span className="text-emerald-700">{formatDa(enr.paidDa || 0)}</span>)
                           </span>
+                        </div>
+                        {/* Saisie rapide d'une réduction / remise en DA */}
+                        <div className="flex flex-wrap items-center gap-2 pt-1.5">
+                          <input
+                            type="number"
+                            min={0}
+                            max={enr.totalAmountDa || 0}
+                            placeholder="Remise (DA)"
+                            value={
+                              discountDrafts[enr.id]?.amount ?? String(enr.discountAmountDa || "")
+                            }
+                            onChange={(e) =>
+                              setDiscountDrafts((prev) => ({
+                                ...prev,
+                                [enr.id]: {
+                                  amount: e.target.value,
+                                  reason: prev[enr.id]?.reason ?? enr.discountReason ?? "",
+                                },
+                              }))
+                            }
+                            className="w-28 rounded-xl border border-navy/15 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-navy outline-none focus:border-orange"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Motif (Fratrie, Bourse...)"
+                            value={
+                              discountDrafts[enr.id]?.reason ?? (enr.discountReason || "")
+                            }
+                            onChange={(e) =>
+                              setDiscountDrafts((prev) => ({
+                                ...prev,
+                                [enr.id]: {
+                                  amount: prev[enr.id]?.amount ?? String(enr.discountAmountDa || 0),
+                                  reason: e.target.value,
+                                },
+                              }))
+                            }
+                            className="w-44 rounded-xl border border-navy/15 bg-slate-50 px-2.5 py-1.5 text-[11px] text-navy outline-none focus:border-orange"
+                          />
+                          <button
+                            type="button"
+                            disabled={busyId === `disc-${enr.id}`}
+                            onClick={() => handleSaveDiscount(enr)}
+                            className="rounded-xl bg-navy hover:bg-navy/90 text-white px-3 py-1.5 text-[11px] font-black cursor-pointer disabled:opacity-50"
+                          >
+                            {busyId === `disc-${enr.id}` ? "..." : "Appliquer remise"}
+                          </button>
                         </div>
                       </div>
 
@@ -702,7 +816,7 @@ export default function AdminCaisseClientView({
             )}
           </div>
         </div>
-      )}
+      ))}
 
       <ReceiptPrintModal enrollmentId={receiptId} token={token} onClose={() => setReceiptId(null)} />
     </div>

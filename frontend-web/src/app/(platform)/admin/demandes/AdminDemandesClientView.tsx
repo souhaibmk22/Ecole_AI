@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { BookOpen, Calendar, Star, CheckCircle2, XCircle, Loader2 } from "lucide-react";
+import { useState, useEffect } from "react";
+import { gatewayFetch, formatDa } from "@/lib/api";
 import { updatePrivateRequestStatusAction, updateAppointmentStatusAction } from "../../demandes/actions";
 
 const BADGE: Record<string, string> = {
@@ -12,16 +12,30 @@ const BADGE: Record<string, string> = {
   ANNULE: "bg-red-50 text-red-700 border-red-200",
 };
 
+import { BookOpen, Calendar, Star, CheckCircle2, XCircle, Loader2, Mail, Phone, MessageCircle } from "lucide-react";
 export default function AdminDemandesClientView({
   initialRequests,
   initialAppointments,
   initialEvaluations,
+  initialPublicInquiries = [],
+  token,
 }: {
   initialRequests: any[];
   initialAppointments: any[];
   initialEvaluations: any[];
+  initialPublicInquiries?: any[];
+  token?: string | null;
 }) {
-  const [tab, setTab] = useState<"cours" | "rdv" | "eval">("cours");
+  const [tab, setTab] = useState<"cours" | "rdv" | "eval" | "vitrine">("cours");
+  const [inquiries, setInquiries] = useState<any[]>(initialPublicInquiries);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t === "vitrine" || t === "cours" || t === "rdv" || t === "eval") {
+      setTab(t);
+    }
+  }, []);
   const [requests, setRequests] = useState<any[]>(initialRequests);
   const [appointments, setAppointments] = useState<any[]>(initialAppointments);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -46,11 +60,12 @@ export default function AdminDemandesClientView({
         </p>
       </div>
 
-      <div className="flex flex-wrap gap-2 bg-white p-1.5 rounded-2xl border border-navy/10 shadow-xs w-fit">
+      <div className="flex flex-col sm:flex-row gap-2 bg-white p-1.5 rounded-2xl border border-navy/10 shadow-xs w-full">
         {[
           { id: "cours", label: `Cours particuliers (${requests.length})`, icon: BookOpen },
           { id: "rdv", label: `Rendez-vous (${appointments.length})`, icon: Calendar },
           { id: "eval", label: `Évaluations (${initialEvaluations.length} • ★ ${avgRating})`, icon: Star },
+          { id: "vitrine", label: `Vitrine & Candidatures (${initialPublicInquiries.length})`, icon: Mail },
         ].map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
@@ -59,7 +74,7 @@ export default function AdminDemandesClientView({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id as any)}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black cursor-pointer transition-all ${
+              className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black cursor-pointer transition-all ${
                 active ? "bg-navy text-white shadow-xs" : "text-navy/65 hover:bg-blue-vlight"
               }`}
             >
@@ -261,6 +276,244 @@ export default function AdminDemandesClientView({
                 </div>
               </div>
             ))
+          )}
+        </div>
+      )}
+
+      {tab === "vitrine" && (
+        <div className="space-y-3">
+          {inquiries.length === 0 ? (
+            <div className="bg-white rounded-3xl p-10 text-center text-xs text-navy/50 border border-navy/10">
+              Aucun message de contact ni candidature enseignant ni pré-inscription reçus depuis la vitrine.
+            </div>
+          ) : (
+            inquiries.map((inq) => {
+              const isTeacher = inq.type === "PUBLIC_TEACHER_APPLICATION";
+              const isPreEnroll = inq.type === "PUBLIC_PRE_ENROLLMENT";
+              const waRaw = String(inq.whatsapp || inq.phone || inq.parentPhone || "").replace(/\D/g, "");
+              const waNum = waRaw.startsWith("0") ? `213${waRaw.slice(1)}` : waRaw;
+              const displayPhone = inq.phone || inq.parentPhone;
+              const displayEmail = inq.email || inq.parentEmail;
+              const displayName = isPreEnroll
+                ? `${inq.studentFirstName || ""} ${inq.studentLastName || ""}`.trim()
+                : inq.fullName || "Visiteur";
+              return (
+                <div
+                  key={inq.id}
+                  className="bg-white rounded-3xl p-5 border border-navy/10 shadow-sm space-y-2.5 text-xs"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
+                          isPreEnroll
+                            ? "bg-orange/10 text-orange border-orange/30"
+                            : isTeacher
+                            ? "bg-purple-50 text-purple-700 border-purple-200"
+                            : "bg-teal-50 text-teal-dark border-teal-200"
+                        }`}
+                      >
+                        {isPreEnroll
+                          ? `Pré-inscription ${inq.reference || ""}`
+                          : isTeacher
+                          ? "Candidature Enseignant"
+                          : "Contact Vitrine"}
+                      </span>
+                      <span className="text-sm font-black text-navy">{displayName}</span>
+                      {isPreEnroll && inq.status && (
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                            inq.status === "VALIDEE"
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : inq.status === "REFUSEE"
+                              ? "bg-red-50 text-red-700 border-red-200"
+                              : "bg-amber-50 text-amber-800 border-amber-200"
+                          }`}
+                        >
+                          {inq.status}
+                        </span>
+                      )}
+                      {inq.specialty && (
+                        <span className="font-bold text-navy/60">• {inq.specialty}</span>
+                      )}
+                      {inq.subject && !isTeacher && !isPreEnroll && (
+                        <span className="font-bold text-navy/60">• {inq.subject}</span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-navy/50">
+                      {inq.createdAt ? new Date(inq.createdAt).toLocaleString("fr-FR") : ""}
+                    </span>
+                  </div>
+                  {isPreEnroll && (
+                    <div className="bg-slate-50 border border-navy/10 rounded-2xl p-3.5 text-navy/80 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
+                            inq.enrollmentType === "STUDENT_ONLY"
+                              ? "bg-sky-50 text-sky-800 border-sky-200"
+                              : "bg-indigo-50 text-indigo-800 border-indigo-200"
+                          }`}
+                        >
+                          {inq.enrollmentType === "STUDENT_ONLY"
+                            ? "🎓 Élève seul — 1 compte à créer"
+                            : "👨‍👧 Parent + Élève — 2 comptes à créer"}
+                        </span>
+                        <span className="text-[11px] font-bold text-navy/60">
+                          Mode : {inq.paymentMode || "GUICHET_ESPECES"}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                        <div className="bg-white rounded-xl p-2.5 border border-navy/5">
+                          <div className="text-[10px] font-black uppercase text-navy/50">Élève</div>
+                          <div className="font-bold text-navy">
+                            {inq.studentFirstName} {inq.studentLastName}
+                          </div>
+                          <div className="text-navy/60">
+                            Niveau : {inq.studentLevel || "—"} • {inq.campus || "—"}
+                          </div>
+                        </div>
+                        {inq.enrollmentType !== "STUDENT_ONLY" && (
+                          <div className="bg-white rounded-xl p-2.5 border border-navy/5">
+                            <div className="text-[10px] font-black uppercase text-navy/50">Parent / Tuteur</div>
+                            <div className="font-bold text-navy">
+                              {inq.parentFirstName || "Parent"} {inq.parentLastName || inq.studentLastName || ""}
+                            </div>
+                            <div className="text-navy/60">
+                              {inq.parentEmail || "—"} {inq.parentPhone ? `• ${inq.parentPhone}` : ""}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <div>
+                          <strong>Offre(s) :</strong>{" "}
+                          {Array.isArray(inq.offerTitles) && inq.offerTitles.length > 0
+                            ? inq.offerTitles.join(" + ")
+                            : "—"}
+                        </div>
+                        <div className="font-black text-navy text-xs">
+                          Total : {formatDa(inq.totalAmountDa || 0)}
+                        </div>
+                      </div>
+
+                      {(inq.createdParentPseudo || inq.createdStudentEmail) && (
+                        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 text-[11px] text-emerald-800 space-y-0.5 font-bold">
+                          {inq.createdParentPseudo && (
+                            <div>✓ Compte Parent créé : @{inq.createdParentPseudo} ({inq.parentEmail})</div>
+                          )}
+                          {inq.createdStudentEmail && (
+                            <div>
+                              ✓ Compte Élève créé : @{inq.createdStudentPseudo} ({inq.createdStudentEmail})
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {inq.experience && (
+                    <div className="text-navy/70"><strong>Expérience :</strong> {inq.experience}</div>
+                  )}
+                  {inq.message && <p className="text-navy/80">{inq.message}</p>}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {displayPhone && (
+                        <a
+                          href={`tel:${displayPhone}`}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-navy font-bold"
+                        >
+                          <Phone className="w-3.5 h-3.5 text-navy/60" /> {displayPhone}
+                        </a>
+                      )}
+                      {waNum && (
+                        <a
+                          href={`https://wa.me/${waNum}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
+                        </a>
+                      )}
+                      {displayEmail && (
+                        <a
+                          href={`mailto:${displayEmail}`}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-vlight text-navy font-bold"
+                        >
+                          <Mail className="w-3.5 h-3.5 text-turquoise" /> {displayEmail}
+                        </a>
+                      )}
+                    </div>
+
+                    {isPreEnroll && inq.status === "EN_ATTENTE_VALIDATION" && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={busyId === inq.id}
+                          onClick={async () => {
+                            setBusyId(inq.id);
+                            try {
+                              const res = await gatewayFetch<any>(
+                                `/scolarite/pre-enrollments/${inq.id}/approve`,
+                                { method: "POST", token, body: JSON.stringify({}) }
+                              );
+                              alert(res?.message || "Comptes créés et identifiants envoyés !");
+                              setInquiries((prev) =>
+                                prev.map((x) =>
+                                  x.id === inq.id
+                                    ? {
+                                        ...x,
+                                        status: "VALIDEE",
+                                        createdStudentPseudo: res?.student?.pseudo,
+                                        createdStudentEmail: res?.student?.email,
+                                      }
+                                    : x
+                                )
+                              );
+                            } catch (err: any) {
+                              alert(err?.message || "Erreur lors de la validation.");
+                            } finally {
+                              setBusyId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer disabled:opacity-50"
+                        >
+                          {busyId === inq.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                          )}
+                          Valider &amp; Envoyer accès
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === inq.id}
+                          onClick={async () => {
+                            setBusyId(inq.id);
+                            try {
+                              await gatewayFetch(`/scolarite/pre-enrollments/${inq.id}/reject`, {
+                                method: "POST",
+                                token,
+                                body: JSON.stringify({}),
+                              });
+                              setInquiries((prev) =>
+                                prev.map((x) => (x.id === inq.id ? { ...x, status: "REFUSEE" } : x))
+                              );
+                            } finally {
+                              setBusyId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          <XCircle className="w-3.5 h-3.5" /> Refuser
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })
           )}
         </div>
       )}

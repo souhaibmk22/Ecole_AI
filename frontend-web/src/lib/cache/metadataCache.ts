@@ -43,6 +43,7 @@ export async function getAllSubjectsCached() {
         return {
           id: s.id,
           name: s.name,
+          levelCode: s.levelCode || null,
           classGroupId: matchedClass?.id || s.levelCode || "",
           className: matchedClass?.name || s.level?.labelFr || s.levelCode || "Groupe",
         };

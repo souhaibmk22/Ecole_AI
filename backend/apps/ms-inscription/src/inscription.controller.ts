@@ -62,6 +62,11 @@ export class InscriptionController {
     return this.inscriptionService.updateAccessStatus(payload);
   }
 
+  @MessagePattern(INSCRIPTION_PATTERNS.UPDATE_DISCOUNT)
+  updateDiscount(@Payload() payload: any) {
+    return this.inscriptionService.updateDiscount(payload);
+  }
+
   @MessagePattern(INSCRIPTION_PATTERNS.CHECK_STUDENT_ACCESS)
   checkStudentAccess(@Payload() payload: { studentId: string }) {
     return this.inscriptionService.checkStudentAccess(payload.studentId);

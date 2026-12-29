@@ -28,9 +28,11 @@ import {
   ShieldAlert,
   Trash2,
   FileText,
+  Printer,
 } from "lucide-react";
 import { Role, ROLE_LABEL } from "@/lib/types";
 import { formatDa } from "@/lib/api";
+import { filterItemsByPeriod, printAttendancePdf } from "@/lib/printAttendancePdf";
 import EnrollmentDocumentsPanel from "@/components/platform/EnrollmentDocumentsPanel";
 import {
   updateUserProfileAdminAction,
@@ -131,6 +133,7 @@ export default function UserDetailClientView({
   const [attLoading, setAttLoading] = useState(false);
   const [attPage, setAttPage] = useState(1);
   const [attStatus, setAttStatus] = useState("ALL");
+  const [attPeriod, setAttPeriod] = useState("LAST_MONTH");
   const [attData, setAttData] = useState<{
     items: any[];
     total: number;
@@ -682,7 +685,18 @@ export default function UserDetailClientView({
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={attPeriod}
+                onChange={(e) => setAttPeriod(e.target.value)}
+                className="px-3 py-2 bg-slate-50 border border-navy/15 rounded-xl text-xs font-bold text-navy"
+              >
+                <option value="ALL">Toute la période</option>
+                <option value="30D">30 derniers jours</option>
+                <option value="THIS_MONTH">Ce mois</option>
+                <option value="LAST_MONTH">Mois dernier</option>
+                <option value="90D">3 derniers mois</option>
+              </select>
               <select
                 value={attStatus}
                 onChange={(e) => {
@@ -697,6 +711,38 @@ export default function UserDetailClientView({
                 <option value="ABSENT">ABSENT</option>
                 <option value="EXCUSE">EXCUSÉ</option>
               </select>
+              <button
+                type="button"
+                onClick={() => {
+                  const filtered = filterItemsByPeriod(attData.items, attPeriod);
+                  const periodLabel =
+                    attPeriod === "LAST_MONTH"
+                      ? "Mois dernier"
+                      : attPeriod === "THIS_MONTH"
+                      ? "Ce mois"
+                      : attPeriod === "30D"
+                      ? "30 derniers jours"
+                      : attPeriod === "90D"
+                      ? "3 derniers mois"
+                      : "Toute la période";
+                  printAttendancePdf({
+                    title: isProf
+                      ? `Fiche de Présence Professeur — ${fullName}`
+                      : `Fiche de Présence Élève — ${fullName}`,
+                    subtitle: `Période : ${periodLabel} • Statut : ${attStatus}`,
+                    personLabel: isProf ? "Professeur" : "Élève",
+                    items: filtered.map((it) => ({
+                      ...it,
+                      personName: fullName,
+                    })),
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-navy/15 hover:bg-slate-100 text-xs font-black text-navy cursor-pointer"
+                title={isProf ? "Imprimer le relevé de présence prof (justificatif de paie)" : "Imprimer le relevé d'assiduité élève"}
+              >
+                <Printer className="w-3.5 h-3.5 text-orange" />
+                Imprimer PDF
+              </button>
               <button
                 type="button"
                 onClick={loadAttendance}

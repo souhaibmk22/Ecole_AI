@@ -17,7 +17,9 @@ import {
   UnitFormat,
   UserRole,
 } from '@prisma/client';
-import { randomUUID } from 'crypto';
+import { randomUUID, randomBytes } from 'crypto';
+import * as bcrypt from 'bcryptjs';
+import * as nodemailer from 'nodemailer';
 
 @Injectable()
 export class ScolariteService {
@@ -278,7 +280,81 @@ export class ScolariteService {
   }
 
   async listRooms() {
-    return this.prisma.room.findMany({ orderBy: { name: 'asc' } });
+    const rooms = await this.prisma.room.findMany({
+      orderBy: { name: 'asc' },
+      include: {
+        liveSessions: {
+          select: { id: true, startTime: true, endTime: true, status: true },
+        },
+      },
+    });
+    // Capacité horaire de référence hebdomadaire d'une salle (Dim-Sam : 42h)
+    const WEEKLY_CAPACITY_HOURS = 42;
+    const now = new Date();
+    const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay(), 0, 0, 0, 0);
+    const endOfWeek = new Date(startOfWeek.getTime() + 7 * 86400000);
+
+    return rooms.map((r) => {
+      const totalSessions = r.liveSessions.length;
+      const weekSessions = r.liveSessions.filter((s) => {
+        const t = new Date(s.startTime).getTime();
+        return t >= startOfWeek.getTime() && t < endOfWeek.getTime() && s.status !== 'CANCELLED';
+      });
+      const weekHours = Math.round(
+        weekSessions.reduce((acc, s) => {
+          const h = Math.max(0.5, (new Date(s.endTime).getTime() - new Date(s.startTime).getTime()) / 3600000);
+          return acc + h;
+        }, 0) * 10,
+      ) / 10;
+      const occupancyRate = Math.min(100, Math.round((weekHours / WEEKLY_CAPACITY_HOURS) * 100));
+      return {
+        id: r.id,
+        name: r.name,
+        campus: r.campus,
+        capacity: r.capacity,
+        isVirtual: r.isVirtual,
+        totalSessions,
+        weekSessionsCount: weekSessions.length,
+        weekHours,
+        occupancyRate,
+      };
+    });
+  }
+
+  async createRoom(dto: { name: string; campus?: string; capacity?: number; isVirtual?: boolean }) {
+    return this.prisma.room.create({
+      data: {
+        name: dto.name.trim(),
+        campus: dto.campus?.trim() || 'Campus Sidi Bel Abbès',
+        capacity: Math.max(1, Number(dto.capacity || 30)),
+        isVirtual: Boolean(dto.isVirtual),
+      },
+    });
+  }
+
+  async updateRoom(dto: { id: string; name?: string; campus?: string; capacity?: number; isVirtual?: boolean }) {
+    return this.prisma.room.update({
+      where: { id: dto.id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.campus !== undefined ? { campus: dto.campus.trim() } : {}),
+        ...(dto.capacity !== undefined ? { capacity: Math.max(1, Number(dto.capacity)) } : {}),
+        ...(dto.isVirtual !== undefined ? { isVirtual: Boolean(dto.isVirtual) } : {}),
+      },
+    });
+  }
+
+  async deleteRoom(id: string) {
+    const activeCount = await this.prisma.liveSession.count({
+      where: { roomId: id, status: { in: ['SCHEDULED', 'LIVE'] } },
+    });
+    if (activeCount > 0) {
+      throw new RpcException({
+        statusCode: 409,
+        message: `Impossible de supprimer cette salle : ${activeCount} séance(s) planifiée(s) ou en direct y sont rattachées.`,
+      });
+    }
+    return this.prisma.room.delete({ where: { id } });
   }
 
   async listTeacherSubjects(teacherId?: string) {
@@ -754,7 +830,7 @@ export class ScolariteService {
             type: 'absence',
             title: `Alerte Assiduité (${sName}) : ${label}`,
             message: `${sName} a été pointé(e) ${label} en « ${sessTitle} »${subName ? ` (${subName})` : ''} le ${dateStr}.`,
-            linkUrl: '/parent/presences',
+            linkUrl: '/parent/planning?tab=presences',
           });
         }
       }
@@ -1547,7 +1623,7 @@ export class ScolariteService {
           type: 'alert',
           title: 'Nouvelle demande de cours particulier',
           message: `${created.subjectName} (${created.hoursCount}h) — ${created.preferredDate}`,
-          linkUrl: '/admin/demandes',
+          linkUrl: '/admin/demandes?tab=cours',
         })),
       });
     }
@@ -1642,7 +1718,7 @@ export class ScolariteService {
           type: 'alert',
           title: 'Nouvelle demande de RDV',
           message: `${created.subject} — souhaité : ${created.preferredDate}`,
-          linkUrl: '/admin/demandes',
+          linkUrl: '/admin/demandes?tab=rdv',
         })),
       });
     }
@@ -1722,5 +1798,758 @@ export class ScolariteService {
         student: { select: { id: true, firstName: true, lastName: true, pseudo: true } },
       },
     });
+  }
+
+  /**
+   * Déclaration urgente d'absence / retard par l'enseignant lui-même
+   * Notifie immédiatement la Vie Scolaire, l'Administration et la Direction.
+   */
+  async reportTeacherAbsenceAlert(dto: {
+    teacherId: string;
+    kind: 'ABSENT' | 'RETARD';
+    date?: string;
+    estimatedDelayMinutes?: number;
+    reason: string;
+  }) {
+    if (!dto.teacherId || !dto.reason?.trim()) {
+      throw new RpcException({
+        statusCode: 400,
+        message: 'Le motif de la déclaration est obligatoire.',
+      });
+    }
+
+    const teacher = await this.prisma.profile.findUnique({
+      where: { id: dto.teacherId },
+      select: { id: true, firstName: true, lastName: true, pseudo: true },
+    });
+    const teacherName = teacher
+      ? `${teacher.firstName || ''} ${teacher.lastName || ''}`.trim() || teacher.pseudo
+      : 'Un enseignant';
+    const label = dto.kind === 'RETARD' ? 'Retard urgent' : 'Absence urgente';
+    const delayInfo =
+      dto.kind === 'RETARD' && dto.estimatedDelayMinutes
+        ? ` (estimé : ${dto.estimatedDelayMinutes} min)`
+        : '';
+    const dateStr = dto.date || new Date().toISOString().slice(0, 10);
+
+    const staff = await this.prisma.profile.findMany({
+      where: { role: { in: ['VIE_SCOLAIRE', 'ADMIN', 'DIRECTION', 'SUPER_ADMIN'] as any } },
+      select: { id: true },
+    });
+
+    if (staff.length > 0 && this.prisma.notification?.createMany) {
+      await this.prisma.notification.createMany({
+        data: staff.map((s) => ({
+          userId: s.id,
+          type: 'TEACHER_URGENT_ABSENCE',
+          title: `${label} — ${teacherName}`,
+          message: `${teacherName} signale un(e) ${dto.kind.toLowerCase()} le ${dateStr}${delayInfo}. Motif : ${dto.reason.trim()}`,
+          linkUrl: '/admin/presences',
+        })),
+      });
+    }
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: dto.teacherId,
+        action: 'TEACHER_URGENT_ABSENCE_DECLARED',
+        targetResource: dto.teacherId,
+        details: {
+          kind: dto.kind,
+          date: dateStr,
+          estimatedDelayMinutes: dto.estimatedDelayMinutes || null,
+          reason: dto.reason.trim(),
+        },
+      },
+    });
+
+    return {
+      success: true,
+      notifiedCount: staff.length,
+      message: `${label} transmis immédiatement à la Vie Scolaire et à l'Administration (${staff.length} responsable(s) notifié(s)).`,
+    };
+  }
+
+  // ==================== CONTRATS & PAIE ENSEIGNANTS (DA) ====================
+
+  async getTeacherPayrollSummary(teacherId: string) {
+    const [contract, payments, sessions] = await Promise.all([
+      this.prisma.teacherContract.findFirst({
+        where: { teacherId, active: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.teacherPayment.findMany({
+        where: { teacherId },
+        orderBy: { periodLabel: 'desc' },
+      }),
+      this.prisma.liveSession.findMany({
+        where: { teacherId },
+        include: {
+          subject: { select: { id: true, name: true } },
+          classGroup: { select: { id: true, name: true } },
+        },
+        orderBy: { startTime: 'desc' },
+        take: 100,
+      }),
+    ]);
+
+    const hourlyRateDa = contract?.hourlyRateDa ?? 1500;
+    const now = new Date();
+    const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+    const countedSessions = sessions.map((s) => {
+      const start = new Date(s.startTime).getTime();
+      const end = new Date(s.endTime).getTime();
+      const durationHours = Math.max(0.5, Math.round(((end - start) / 3600000) * 100) / 100);
+      const isPaidPresence =
+        s.teacherPresence === 'PRESENT' || s.teacherPresence === 'RETARD';
+      const d = new Date(s.startTime);
+      const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      return {
+        id: s.id,
+        title: s.title,
+        subjectName: s.subject?.name || '—',
+        className: s.classGroup?.name || '—',
+        startTime: s.startTime,
+        durationHours,
+        teacherPresence: s.teacherPresence,
+        isRemunerated: isPaidPresence,
+        estimatedDa: isPaidPresence ? Math.round(durationHours * hourlyRateDa) : 0,
+        monthKey,
+      };
+    });
+
+    const currentMonthHours = Math.round(
+      countedSessions
+        .filter((s) => s.isRemunerated && s.monthKey === currentMonthKey)
+        .reduce((acc, s) => acc + s.durationHours, 0) * 100,
+    ) / 100;
+
+    const totalRemuneratedHours = Math.round(
+      countedSessions
+        .filter((s) => s.isRemunerated)
+        .reduce((acc, s) => acc + s.durationHours, 0) * 100,
+    ) / 100;
+
+    const currentMonthEstimatedDa = Math.round(currentMonthHours * hourlyRateDa);
+    const totalPaidDa = payments
+      .filter((p) => p.status === 'PAYE')
+      .reduce((acc, p) => acc + p.netAmountDa, 0);
+
+    return {
+      teacherId,
+      currentMonthKey,
+      contract: contract || {
+        contractType: 'VACATAIRE',
+        hourlyRateDa,
+        active: true,
+        isDefault: true,
+      },
+      hourlyRateDa,
+      currentMonthHours,
+      currentMonthEstimatedDa,
+      totalRemuneratedHours,
+      totalPaidDa,
+      payments,
+      sessions: countedSessions,
+    };
+  }
+
+  async upsertTeacherContract(dto: {
+    teacherId: string;
+    contractType?: string;
+    hourlyRateDa: number;
+    note?: string;
+  }) {
+    await this.prisma.teacherContract.updateMany({
+      where: { teacherId: dto.teacherId, active: true },
+      data: { active: false },
+    });
+    return this.prisma.teacherContract.create({
+      data: {
+        teacherId: dto.teacherId,
+        contractType: dto.contractType || 'VACATAIRE',
+        hourlyRateDa: Math.max(0, Math.round(dto.hourlyRateDa || 1500)),
+        note: dto.note || null,
+        active: true,
+      },
+    });
+  }
+
+  async createTeacherPayment(dto: {
+    teacherId: string;
+    periodLabel: string;
+    hoursWorked: number;
+    hourlyRateDa: number;
+    bonusOrDeductionDa?: number;
+    note?: string;
+    recordedById?: string;
+  }) {
+    const gross = Math.round((dto.hoursWorked || 0) * (dto.hourlyRateDa || 0));
+    const adj = Math.round(dto.bonusOrDeductionDa || 0);
+    const net = Math.max(0, gross + adj);
+    return this.prisma.teacherPayment.create({
+      data: {
+        teacherId: dto.teacherId,
+        periodLabel: dto.periodLabel,
+        hoursWorked: dto.hoursWorked || 0,
+        hourlyRateDa: Math.round(dto.hourlyRateDa || 0),
+        grossAmountDa: gross,
+        bonusOrDeductionDa: adj,
+        netAmountDa: net,
+        status: 'EN_ATTENTE',
+        note: dto.note || null,
+        recordedById: dto.recordedById || null,
+      },
+    });
+  }
+
+  async markTeacherPaymentPaid(dto: {
+    id: string;
+    method?: string;
+    reference?: string;
+    recordedById?: string;
+  }) {
+    return this.prisma.teacherPayment.update({
+      where: { id: dto.id },
+      data: {
+        status: 'PAYE',
+        method: (dto.method as any) || 'VIREMENT',
+        reference: dto.reference || `PAIE-${Date.now().toString().slice(-6)}`,
+        paidAt: new Date(),
+        recordedById: dto.recordedById || null,
+      },
+    });
+  }
+
+  // ==================== TABLEAU BI DIRECTION AVANCÉ ====================
+
+  async getDirectionBi() {
+    const [enrollments, materials, assignments, teachers, availabilities, sessions, rooms] =
+      await Promise.all([
+        this.prisma.enrollment.findMany({
+          select: { createdAt: true, totalAmountDa: true, discountAmountDa: true },
+          orderBy: { createdAt: 'asc' },
+        }),
+        this.prisma.courseMaterial.findMany({
+          include: {
+            subject: { select: { name: true } },
+          },
+        }),
+        this.prisma.assignment.findMany({
+          include: {
+            subject: { select: { name: true } },
+          },
+        }),
+        this.prisma.profile.findMany({
+          where: { role: 'PROF', isActive: true },
+          select: { id: true, firstName: true, lastName: true },
+        }),
+        this.prisma.teacherAvailability.findMany({
+          select: { teacherId: true, startTime: true, endTime: true },
+        }),
+        this.prisma.liveSession.findMany({
+          select: { teacherId: true, startTime: true, endTime: true, status: true },
+        }),
+        this.listRooms(),
+      ]);
+
+    // 1. Évolution des inscriptions par mois
+    const enrollByMonthMap = new Map<string, { label: string; count: number; revenueDa: number }>();
+    for (const e of enrollments) {
+      const d = new Date(e.createdAt);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const label = d.toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' });
+      const prev = enrollByMonthMap.get(key) || { label, count: 0, revenueDa: 0 };
+      prev.count += 1;
+      prev.revenueDa += Math.max(0, (e.totalAmountDa || 0) - (e.discountAmountDa || 0));
+      enrollByMonthMap.set(key, prev);
+    }
+
+    // 2. Ressources pédagogiques (supports + devoirs) par matière
+    const resBySubjectMap = new Map<string, { subject: string; materials: number; assignments: number; total: number }>();
+    for (const m of materials) {
+      const name = m.subject?.name || 'Autre';
+      const cur = resBySubjectMap.get(name) || { subject: name, materials: 0, assignments: 0, total: 0 };
+      cur.materials += 1;
+      cur.total += 1;
+      resBySubjectMap.set(name, cur);
+    }
+    for (const a of assignments) {
+      const name = a.subject?.name || 'Autre';
+      const cur = resBySubjectMap.get(name) || { subject: name, materials: 0, assignments: 0, total: 0 };
+      cur.assignments += 1;
+      cur.total += 1;
+      resBySubjectMap.set(name, cur);
+    }
+
+    // 3. Charge vs disponibilités enseignants
+    const parseMinutes = (hhmm: string) => {
+      const [h, m] = String(hhmm || '0:0').split(':').map(Number);
+      return (h || 0) * 60 + (m || 0);
+    };
+    const teacherLoad = teachers.map((t) => {
+      const availHours = Math.round(
+        availabilities
+          .filter((a) => a.teacherId === t.id)
+          .reduce((acc, a) => acc + Math.max(0, (parseMinutes(a.endTime) - parseMinutes(a.startTime)) / 60), 0) * 10,
+      ) / 10;
+      const scheduledHours = Math.round(
+        sessions
+          .filter((s) => s.teacherId === t.id && s.status !== 'CANCELLED')
+          .reduce((acc, s) => acc + Math.max(0.5, (new Date(s.endTime).getTime() - new Date(s.startTime).getTime()) / 3600000), 0) * 10,
+      ) / 10;
+      return {
+        id: t.id,
+        name: `${t.firstName || ''} ${t.lastName || ''}`.trim() || 'Prof',
+        availableHours: availHours,
+        scheduledHours,
+      };
+    });
+
+    // 4. Occupation globale des salles
+    const avgRoomOccupancy =
+      rooms.length > 0
+        ? Math.round(rooms.reduce((acc, r) => acc + r.occupancyRate, 0) / rooms.length)
+        : 0;
+
+    return {
+      totalEnrollments: enrollments.length,
+      totalResources: materials.length + assignments.length,
+      totalMaterials: materials.length,
+      totalAssignments: assignments.length,
+      avgRoomOccupancy,
+      enrollmentsByMonth: Array.from(enrollByMonthMap.entries())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, v]) => ({ key, ...v })),
+      resourcesBySubject: Array.from(resBySubjectMap.values())
+        .sort((a, b) => b.total - a.total)
+        .slice(0, 8),
+      teacherLoad: teacherLoad.sort((a, b) => b.scheduledHours - a.scheduledHours).slice(0, 8),
+      topRooms: [...rooms].sort((a, b) => b.occupancyRate - a.occupancyRate).slice(0, 6),
+    };
+  }
+
+  async recordSiteVisit() {
+    const todayKey = new Date().toISOString().slice(0, 10);
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: null,
+        action: 'PUBLIC_SITE_VISIT',
+        targetResource: todayKey,
+        details: { path: '/' },
+      },
+    });
+    return { ok: true };
+  }
+
+  async getSiteVisits() {
+    const [total, todayCount] = await Promise.all([
+      this.prisma.auditLog.count({ where: { action: 'PUBLIC_SITE_VISIT' } }),
+      this.prisma.auditLog.count({
+        where: { action: 'PUBLIC_SITE_VISIT', targetResource: new Date().toISOString().slice(0, 10) },
+      }),
+    ]);
+    return { total, todayCount };
+  }
+
+  // ==================== VITRINE PUBLIQUE (CONTACT & CANDIDATURES PROF) ====================
+
+  private async notifyStaffPublicInquiry(title: string, message: string, type: string) {
+    const staff = await this.prisma.profile.findMany({
+      where: { role: { in: ['ADMIN', 'DIRECTION', 'SUPER_ADMIN'] }, isActive: true },
+      select: { id: true },
+    });
+    if (staff.length > 0) {
+      await this.prisma.notification.createMany({
+        data: staff.map((s) => ({
+          userId: s.id,
+          type,
+          title,
+          message,
+          linkUrl: '/admin/demandes?tab=vitrine',
+        })),
+      });
+    }
+    return staff.length;
+  }
+
+  async submitPublicContact(dto: {
+    fullName: string;
+    email?: string;
+    phone?: string;
+    subject?: string;
+    message: string;
+  }) {
+    const fullName = String(dto.fullName || '').trim();
+    const message = String(dto.message || '').trim();
+    if (!fullName || !message) {
+      throw new RpcException({ statusCode: 400, message: 'Nom complet et message obligatoires.' });
+    }
+    const created = await this.prisma.auditLog.create({
+      data: {
+        actorId: null,
+        action: 'PUBLIC_CONTACT',
+        targetResource: fullName,
+        details: {
+          fullName,
+          email: dto.email?.trim() || null,
+          phone: dto.phone?.trim() || null,
+          subject: dto.subject?.trim() || 'Demande d’information',
+          message,
+        },
+      },
+    });
+    await this.notifyStaffPublicInquiry(
+      `Nouveau message vitrine — ${fullName}`,
+      `${dto.subject || 'Contact'} : ${message.slice(0, 140)}`,
+      'PUBLIC_CONTACT',
+    );
+    return { success: true, id: created.id, message: 'Votre message a bien été envoyé à l’équipe.' };
+  }
+
+  async submitTeacherApplication(dto: {
+    fullName: string;
+    email?: string;
+    phone: string;
+    whatsapp?: string;
+    specialty: string;
+    experience?: string;
+    message?: string;
+  }) {
+    const fullName = String(dto.fullName || '').trim();
+    const phone = String(dto.phone || '').trim();
+    const specialty = String(dto.specialty || '').trim();
+    if (!fullName || !phone || !specialty) {
+      throw new RpcException({ statusCode: 400, message: 'Nom, téléphone et spécialité obligatoires.' });
+    }
+    const created = await this.prisma.auditLog.create({
+      data: {
+        actorId: null,
+        action: 'PUBLIC_TEACHER_APPLICATION',
+        targetResource: fullName,
+        details: {
+          fullName,
+          email: dto.email?.trim() || null,
+          phone,
+          whatsapp: dto.whatsapp?.trim() || phone,
+          specialty,
+          experience: dto.experience?.trim() || null,
+          message: dto.message?.trim() || null,
+        },
+      },
+    });
+    await this.notifyStaffPublicInquiry(
+      `Candidature Enseignant — ${fullName} (${specialty})`,
+      `Tél : ${phone}${dto.experience ? ` • Exp : ${dto.experience}` : ''}`,
+      'PUBLIC_TEACHER_APPLICATION',
+    );
+    return { success: true, id: created.id, message: 'Votre candidature a bien été transmise à la Direction.' };
+  }
+
+  async listPublicInquiries() {
+    const rows = await this.prisma.auditLog.findMany({
+      where: {
+        action: {
+          in: ['PUBLIC_CONTACT', 'PUBLIC_TEACHER_APPLICATION', 'PUBLIC_PRE_ENROLLMENT'],
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      type: r.action,
+      createdAt: r.createdAt,
+      ...(typeof r.details === 'object' && r.details ? (r.details as Record<string, any>) : {}),
+    }));
+  }
+
+  async submitPreEnrollment(dto: {
+    enrollmentType?: string;
+    studentFirstName: string;
+    studentLastName: string;
+    studentLevel: string;
+    parentFirstName?: string;
+    parentLastName?: string;
+    parentEmail: string;
+    parentPhone: string;
+    campus?: string;
+    paymentMode?: string;
+    offerIds?: string[];
+    offerTitles?: string[];
+    totalAmountDa?: number;
+  }) {
+    const enrollmentType =
+      dto.enrollmentType === 'STUDENT_ONLY' ? 'STUDENT_ONLY' : 'PARENT_AND_CHILD';
+    const sFirst = String(dto.studentFirstName || '').trim();
+    const sLast = String(dto.studentLastName || '').trim();
+    const pEmail = String(dto.parentEmail || '').trim().toLowerCase();
+    const pPhone = String(dto.parentPhone || '').trim();
+    if (!sFirst || !sLast || !pEmail || !pPhone) {
+      throw new RpcException({
+        statusCode: 400,
+        message: 'Nom/prénom, email et téléphone obligatoires.',
+      });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pEmail)) {
+      throw new RpcException({
+        statusCode: 400,
+        message: 'Adresse email invalide (ex : nom@gmail.com).',
+      });
+    }
+    if (
+      enrollmentType === 'PARENT_AND_CHILD' &&
+      (!String(dto.parentFirstName || '').trim() || !String(dto.parentLastName || '').trim())
+    ) {
+      throw new RpcException({
+        statusCode: 400,
+        message: 'Nom et prénom du parent obligatoires.',
+      });
+    }
+    const reference = `PRE-${new Date().getFullYear()}-${Date.now().toString().slice(-6)}`;
+    const created = await this.prisma.auditLog.create({
+      data: {
+        actorId: null,
+        action: 'PUBLIC_PRE_ENROLLMENT',
+        targetResource: reference,
+        details: {
+          reference,
+          enrollmentType,
+          status: 'EN_ATTENTE_VALIDATION',
+          studentFirstName: sFirst,
+          studentLastName: sLast,
+          studentLevel: dto.studentLevel || '3AS',
+          parentFirstName:
+            enrollmentType === 'PARENT_AND_CHILD'
+              ? String(dto.parentFirstName || '').trim()
+              : null,
+          parentLastName:
+            enrollmentType === 'PARENT_AND_CHILD'
+              ? String(dto.parentLastName || '').trim()
+              : null,
+          parentEmail: pEmail,
+          parentPhone: pPhone,
+          campus: dto.campus || 'Campus Sidi Bel Abbès',
+          paymentMode: dto.paymentMode || 'GUICHET',
+          offerIds: Array.isArray(dto.offerIds) ? dto.offerIds : [],
+          offerTitles: Array.isArray(dto.offerTitles) ? dto.offerTitles : [],
+          totalAmountDa: Math.max(0, Math.round(Number(dto.totalAmountDa || 0))),
+        },
+      },
+    });
+    const labelType = enrollmentType === 'STUDENT_ONLY' ? 'Élève seul' : 'Parent + Enfant';
+    await this.notifyStaffPublicInquiry(
+      `Pré-inscription ${reference} (${labelType}) — ${sFirst} ${sLast}`,
+      `Email : ${pEmail} (${pPhone}) • Total : ${Math.round(Number(dto.totalAmountDa || 0)).toLocaleString('fr-FR')} DA`,
+      'PUBLIC_PRE_ENROLLMENT',
+    );
+    return {
+      success: true,
+      id: created.id,
+      reference,
+      status: 'EN_ATTENTE_VALIDATION',
+      message:
+        'Votre demande de pré-inscription est enregistrée et en attente de validation par l’administration.',
+    };
+  }
+
+  private async makeUniquePseudo(firstName: string, lastName: string) {
+    const clean = (s: string) =>
+      s
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '');
+    const base = `${clean(firstName)}.${clean(lastName)}` || 'user';
+    for (let i = 1; i <= 999; i++) {
+      const candidate = `${base}${i}`;
+      const exists = await this.prisma.profile.findUnique({ where: { pseudo: candidate } });
+      if (!exists) return candidate;
+    }
+    return `${base}${Date.now().toString().slice(-4)}`;
+  }
+
+  private generateTempPassword() {
+    return `Ec@${randomBytes(3).toString('hex').toUpperCase()}!`;
+  }
+
+  async approvePreEnrollment(dto: { id: string; adminId?: string }) {
+    const row = await this.prisma.auditLog.findUnique({ where: { id: dto.id } });
+    if (!row || row.action !== 'PUBLIC_PRE_ENROLLMENT') {
+      throw new RpcException({ statusCode: 404, message: 'Pré-inscription introuvable.' });
+    }
+    const details = (row.details || {}) as Record<string, any>;
+    if (details.status === 'VALIDEE') {
+      throw new RpcException({ statusCode: 409, message: 'Cette pré-inscription est déjà validée.' });
+    }
+
+    const isStudentOnly = details.enrollmentType === 'STUDENT_ONLY';
+    const recipientEmail = String(details.parentEmail || '').trim().toLowerCase();
+    const studentFirst = String(details.studentFirstName || 'Élève');
+    const studentLast = String(details.studentLastName || '');
+    const parentFirst = String(details.parentFirstName || 'Parent');
+    const parentLast = String(details.parentLastName || studentLast);
+
+    // 1. Créer ou récupérer le compte Parent uniquement si Parent + Enfant
+    let parent: any = null;
+    let parentTempPassword: string | null = null;
+    if (!isStudentOnly) {
+      parent = recipientEmail
+        ? await this.prisma.profile.findUnique({ where: { email: recipientEmail } })
+        : null;
+      if (!parent) {
+        const parentPseudo = await this.makeUniquePseudo(parentFirst, parentLast);
+        parentTempPassword = this.generateTempPassword();
+        const parentHash = await bcrypt.hash(parentTempPassword, 10);
+        parent = await this.prisma.profile.create({
+          data: {
+            pseudo: parentPseudo,
+            email: recipientEmail || `${parentPseudo}@ecole-ai.dz`,
+            phone: details.parentPhone || null,
+            passwordHash: parentHash,
+            role: 'PARENT',
+            firstName: parentFirst,
+            lastName: parentLast,
+            isActive: true,
+          },
+        });
+      }
+    }
+
+    // 2. Créer le compte Élève avec email institutionnel @ecole-ai.dz
+    const studentPseudo = await this.makeUniquePseudo(studentFirst, studentLast);
+    const studentEmail = `${studentPseudo}@ecole-ai.dz`;
+    const studentTempPassword = this.generateTempPassword();
+    const studentHash = await bcrypt.hash(studentTempPassword, 10);
+    const student = await this.prisma.profile.create({
+      data: {
+        pseudo: studentPseudo,
+        email: studentEmail,
+        phone: details.parentPhone || null,
+        passwordHash: studentHash,
+        role: 'ETUDIANT',
+        firstName: studentFirst,
+        lastName: studentLast,
+        levelCode: null,
+        canStudentViewFinance: isStudentOnly,
+        isActive: true,
+      },
+    });
+
+    // 3. Lier Parent ↔ Élève (uniquement si Parent + Enfant)
+    if (parent) {
+      await this.prisma.parentStudent.create({
+        data: { parentId: parent.id, studentId: student.id },
+      });
+    }
+
+    // 4. Envoyer les identifiants par email via Mailtrap / SMTP
+    let emailSent = false;
+    const smtpHost = process.env.SMTP_HOST;
+    const smtpUser = process.env.SMTP_USER;
+    const smtpPass = process.env.SMTP_PASS;
+    if (smtpHost && smtpUser && smtpPass && recipientEmail) {
+      try {
+        const smtpPort = Number(process.env.SMTP_PORT || 2525);
+        const fromAddr = process.env.SMTP_FROM || 'École SoutienPlus <no-reply@ecole-ai.dz>';
+        const loginUrl = process.env.FRONTEND_URL
+          ? `${process.env.FRONTEND_URL.replace(/\/$/, '')}/login`
+          : 'http://localhost:3005/login';
+        const transporter = nodemailer.createTransport({
+          host: smtpHost,
+          port: smtpPort,
+          secure: smtpPort === 465,
+          auth: { user: smtpUser, pass: smtpPass },
+        });
+        const emailLines = [
+          `Bonjour ${isStudentOnly ? `${studentFirst} ${studentLast}` : `${parentFirst} ${parentLast}`},`,
+          ``,
+          `Votre demande de pré-inscription (${details.reference}) a été VALIDÉE par notre administration.`,
+          ``,
+        ];
+        if (parent) {
+          emailLines.push(
+            `=== ESPACE PARENT ===`,
+            `Email / Identifiant : ${parent.email} (ou pseudo : ${parent.pseudo})`,
+            parentTempPassword
+              ? `Mot de passe temporaire : ${parentTempPassword}`
+              : `Mot de passe : (utilisez votre mot de passe existant)`,
+            ``,
+          );
+        }
+        emailLines.push(
+          `=== ESPACE ÉLÈVE ===`,
+          `Pseudo de connexion : ${student.pseudo}`,
+          `Email officiel : ${student.email}`,
+          `Mot de passe temporaire : ${studentTempPassword}`,
+          ``,
+          `Offre(s) demandée(s) : ${(details.offerTitles || []).join(', ') || '—'}`,
+          `Montant : ${Number(details.totalAmountDa || 0).toLocaleString('fr-FR')} DA`,
+          `Connexion : ${loginUrl}`,
+          ``,
+          `Merci de changer vos mots de passe dès la première connexion.`,
+          `École SoutienPlus`,
+        );
+        await transporter.sendMail({
+          from: fromAddr,
+          to: recipientEmail,
+          subject: `Vos accès École SoutienPlus — Dossier ${details.reference}`,
+          text: emailLines.join('\n'),
+        });
+        emailSent = true;
+      } catch (err) {
+        console.warn('Pre-enrollment approval email failed:', (err as any)?.message);
+      }
+    }
+
+    // 5. Mettre à jour le statut de la pré-inscription
+    await this.prisma.auditLog.update({
+      where: { id: dto.id },
+      data: {
+        details: {
+          ...details,
+          status: 'VALIDEE',
+          validatedAt: new Date().toISOString(),
+          validatedById: dto.adminId || null,
+          createdParentPseudo: parent?.pseudo || null,
+          createdStudentPseudo: student.pseudo,
+          createdStudentEmail: student.email,
+          emailSent,
+        },
+      },
+    });
+
+    return {
+      success: true,
+      emailSent,
+      parent: parent
+        ? { pseudo: parent.pseudo, email: parent.email, isNew: Boolean(parentTempPassword) }
+        : null,
+      student: { pseudo: student.pseudo, email: student.email },
+      message: emailSent
+        ? `${isStudentOnly ? 'Compte Élève créé' : 'Comptes Parent & Élève créés'} et identifiants envoyés par email à ${recipientEmail}.`
+        : `${isStudentOnly ? 'Compte Élève créé' : 'Comptes Parent & Élève créés'} (${student.pseudo} / ${student.email}). SMTP non configuré.`,
+    };
+  }
+
+  async rejectPreEnrollment(dto: { id: string; adminId?: string }) {
+    const row = await this.prisma.auditLog.findUnique({ where: { id: dto.id } });
+    if (!row || row.action !== 'PUBLIC_PRE_ENROLLMENT') {
+      throw new RpcException({ statusCode: 404, message: 'Pré-inscription introuvable.' });
+    }
+    const details = (row.details || {}) as Record<string, any>;
+    await this.prisma.auditLog.update({
+      where: { id: dto.id },
+      data: {
+        details: {
+          ...details,
+          status: 'REFUSEE',
+          rejectedAt: new Date().toISOString(),
+          rejectedById: dto.adminId || null,
+        },
+      },
+    });
+    return { success: true };
   }
 }

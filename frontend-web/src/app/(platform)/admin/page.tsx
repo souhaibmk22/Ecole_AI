@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import StatCard from "@/components/platform/StatCard";
+import AdminDirectionBiPanel from "@/components/platform/AdminDirectionBiPanel";
 import { gatewayFetch } from "@/lib/api";
 import { getAuthToken, getCurrentUserProfile } from "@/lib/auth/serverAuth";
 import { MOCK_ADMIN_STATS, MOCK_MEETINGS } from "@/lib/mock/mockData";
@@ -217,6 +218,9 @@ export default async function AdminDashboard() {
           </Link>
         </div>
       </div>
+
+      {/* Tableau BI Direction avancé */}
+      <AdminDirectionBiPanel token={token} />
     </div>
   );
 }

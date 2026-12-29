@@ -75,7 +75,10 @@ export default function EtudiantPlanningClientView({
     markStudentAutoPresentAction(sess.id);
   };
 
-  const [activeTab, setActiveTab] = useState<"schedule" | "replays">("schedule");
+  const [activeTab, setActiveTab] = useState<"schedule" | "replays" | "history">("schedule");
+  const pastSessions = sessions
+    .filter((s) => s.status === "ENDED" || (s.endTime && new Date(s.endTime).getTime() < Date.now()))
+    .sort((a, b) => new Date(b.startTime || 0).getTime() - new Date(a.startTime || 0).getTime());
   const [selectedSubjectFilter, setSelectedSubjectFilter] = useState<string>("all");
 
   const replaysList = sessions.filter((s) => !!s.replayUrl);
@@ -132,9 +135,79 @@ export default function EtudiantPlanningClientView({
             >
               🎬 Replays Vidéos ({replaysList.length})
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("history")}
+              className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === "history"
+                  ? "bg-navy text-white shadow-sm"
+                  : "text-navy/70 hover:text-navy hover:bg-white"
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5" />
+              Historique ({pastSessions.length})
+            </button>
           </div>
         )}
       </div>
+
+      {/* TAB HISTORIQUE DES SÉANCES TERMINÉES */}
+      {!joinedSession && activeTab === "history" && (
+        <div className="bg-white rounded-3xl p-6 border border-navy/10 shadow-sm space-y-4">
+          <div>
+            <h2 className="text-lg font-black text-navy">Historique de mes enseignements terminés</h2>
+            <p className="text-xs text-navy/60">
+              Retrouvez toutes vos séances passées et accédez aux replays si disponibles.
+            </p>
+          </div>
+          {pastSessions.length === 0 ? (
+            <p className="text-xs text-navy/50 text-center py-10 bg-slate-50 border border-dashed border-navy/15 rounded-2xl">
+              Aucune séance terminée pour le moment.
+            </p>
+          ) : (
+            <div className="divide-y divide-navy/5 border border-navy/10 rounded-2xl overflow-hidden">
+              {pastSessions.map((sess) => (
+                <div
+                  key={sess.id}
+                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70"
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-black text-navy">{sess.title}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-teal-50 text-teal-dark text-[10px] font-bold">
+                        {sess.subject?.name || "Matière"}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-navy/55">
+                      {sess.startTime
+                        ? new Date(sess.startTime).toLocaleDateString("fr-FR", {
+                            weekday: "long",
+                            day: "2-digit",
+                            month: "long",
+                            year: "numeric",
+                          })
+                        : "—"}
+                      {sess.teacher
+                        ? ` • ${sess.teacher.firstName || ""} ${sess.teacher.lastName || ""}`.trim()
+                        : ""}
+                    </div>
+                  </div>
+                  {sess.replayUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedReplaySession(sess)}
+                      className="px-3 py-1.5 rounded-xl bg-turquoise/10 hover:bg-turquoise/20 text-teal-dark text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0 self-start sm:self-auto"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      Replay
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* SALLE DE COURS LIVE REJOINTE (JITSI EMBED) */}
       {joinedSession && (

@@ -388,7 +388,19 @@ export default function ParentPaiementsClientView({
                         {(enr.items || []).map((i: any) => i.offer?.title).join(" + ")}
                       </div>
                       <div className="text-xs text-navy/60">
-                        Total : <strong>{formatDa(enr.totalAmountDa)}</strong> • Payé :{" "}
+                        Total : <strong>{formatDa(enr.totalAmountDa)}</strong>
+                        {(enr.discountAmountDa || 0) > 0 && (
+                          <>
+                            {" "}• Remise :{" "}
+                            <strong className="text-emerald-700">
+                              −{formatDa(enr.discountAmountDa)}
+                              {enr.discountReason ? ` (${enr.discountReason})` : ""}
+                            </strong>{" "}• Net à payer :{" "}
+                            <strong className="text-orange">
+                              {formatDa(Math.max(0, (enr.totalAmountDa || 0) - (enr.discountAmountDa || 0)))}
+                            </strong>
+                          </>
+                        )}{" "}• Payé :{" "}
                         <strong className="text-emerald-700">{formatDa(enrPaid)}</strong> • Mode :{" "}
                         {enr.paymentMode}
                       </div>

@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { ParentChildInfo } from "@/lib/types";
 import ParentChildSelector from "@/components/platform/ParentChildSelector";
-import { fetchChildNotesAction } from "../actions";
+import { fetchChildNotesAction, fetchChildEvaluationReportsAction } from "../actions";
 
 interface ParentNotesClientViewProps {
   initialChildren: ParentChildInfo[];
@@ -36,8 +36,17 @@ export default function ParentNotesClientView({
     generalAverage: null,
     totalGradesCount: 0,
   });
+  const [evaluationReports, setEvaluationReports] = useState<any[]>([]);
+  const [reportsCache, setReportsCache] = useState<Record<string, any[]>>({});
 
   const [loading, setLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState<"notes" | "bilans">("notes");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t === "notes" || t === "bilans") setActiveTab(t);
+  }, []);
 
   // Cache mémoire 0ms par élève
   const notesCache = useRef<Record<string, { subjects: any[]; generalAverage: number | null; totalGradesCount: number }>>({});
@@ -70,8 +79,11 @@ export default function ParentNotesClientView({
       setLoading(true);
     }
 
-    fetchChildNotesAction(selectedChildId)
-      .then((res) => {
+    Promise.all([
+      fetchChildNotesAction(selectedChildId),
+      fetchChildEvaluationReportsAction(selectedChildId),
+    ])
+      .then(([res, repRes]) => {
         if (!isMounted) return;
         if (res.success) {
           const newData = {
@@ -82,6 +94,9 @@ export default function ParentNotesClientView({
           setNotesData(newData);
           notesCache.current[selectedChildId] = newData;
         }
+        const reps = repRes?.reports || [];
+        setEvaluationReports(reps);
+        setReportsCache((prev) => ({ ...prev, [selectedChildId]: reps }));
       })
       .finally(() => {
         if (isMounted) setLoading(false);
@@ -117,6 +132,51 @@ export default function ParentNotesClientView({
         />
       </div>
 
+      {/* Sélecteur 2 onglets : Notes vs Bilans */}
+      <div className="bg-blue-vlight/80 p-1.5 rounded-2xl border border-navy/5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setActiveTab("notes")}
+          className={`flex-1 py-3 px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
+            activeTab === "notes"
+              ? "bg-white text-navy shadow-md border border-navy/5 ring-1 ring-purple-200/80"
+              : "text-navy/60 hover:text-navy hover:bg-white/40"
+          }`}
+        >
+          <Award className={`w-4 h-4 ${activeTab === "notes" ? "text-purple-600" : "text-navy/40"}`} />
+          <span>1. Notes &amp; Moyennes</span>
+          <span
+            className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+              activeTab === "notes" ? "bg-purple-100 text-purple-700" : "bg-navy/10 text-navy/60"
+            }`}
+          >
+            {notesData.totalGradesCount}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("bilans")}
+          className={`flex-1 py-3 px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
+            activeTab === "bilans"
+              ? "bg-white text-navy shadow-md border border-navy/5 ring-1 ring-turquoise/30"
+              : "text-navy/60 hover:text-navy hover:bg-white/40"
+          }`}
+        >
+          <Sparkles className={`w-4 h-4 ${activeTab === "bilans" ? "text-turquoise" : "text-navy/40"}`} />
+          <span>2. Bilans &amp; Recommandations</span>
+          <span
+            className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+              activeTab === "bilans" ? "bg-teal-50 text-teal-dark" : "bg-navy/10 text-navy/60"
+            }`}
+          >
+            {evaluationReports.length}
+          </span>
+        </button>
+      </div>
+
+      {/* ONGLET 1 : NOTES & MOYENNES */}
+      {activeTab === "notes" && (
+      <div className="space-y-6">
       {/* Carte Moyenne Générale */}
       <div className="bg-gradient-to-br from-navy to-[#1a2e3b] text-white rounded-3xl p-6 sm:p-8 shadow-xl border border-white/10 flex flex-col sm:flex-row items-center justify-between gap-6">
         <div className="space-y-2 text-center sm:text-left">
@@ -229,6 +289,77 @@ export default function ParentNotesClientView({
             </div>
           ))}
         </div>
+      )}
+      </div>
+      )}
+
+      {/* ONGLET 2 : BILANS PÉDAGOGIQUES & RECOMMANDATIONS STRUCTURÉS DES ENSEIGNANTS */}
+      {activeTab === "bilans" && (
+      <div className="bg-white rounded-3xl p-6 sm:p-7 border border-navy/10 shadow-sm space-y-4">
+        <div>
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-50 text-teal-dark text-[10px] font-black uppercase tracking-wider mb-1.5 border border-teal-200/60">
+            <Sparkles className="w-3.5 h-3.5 text-turquoise" />
+            Suivi Pédagogique
+          </div>
+          <h2 className="text-xl font-black text-navy">
+            Bilans &amp; Recommandations des Enseignants ({evaluationReports.length})
+          </h2>
+        </div>
+
+        {evaluationReports.length === 0 ? (
+          <p className="text-xs text-navy/50 bg-slate-50 border border-dashed border-navy/15 rounded-2xl p-6 text-center">
+            Aucun bilan pédagogique structuré n&apos;a encore été publié par les enseignants de {activeChild?.firstName || "votre enfant"}.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {evaluationReports.map((ev: any) => (
+              <div
+                key={ev.id}
+                className="rounded-2xl border border-navy/10 bg-slate-50/70 p-5 space-y-2.5 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full bg-navy text-white text-[10px] font-black">
+                    {ev.period || "Bilan"}
+                  </span>
+                  {ev.score !== null && ev.score !== undefined && (
+                    <span className="font-mono font-black text-emerald-700 text-sm">
+                      {ev.score}/20
+                    </span>
+                  )}
+                </div>
+                <div className="font-bold text-navy/70">
+                  {ev.subject?.name || "Général"}
+                  {ev.teacher
+                    ? ` • ${ev.teacher.firstName || ""} ${ev.teacher.lastName || ""}`.trim()
+                    : ""}
+                </div>
+                <div>
+                  <span className="font-black text-emerald-700 uppercase text-[10px]">
+                    Points forts :
+                  </span>
+                  <p className="text-navy/80 mt-0.5">{ev.strengths}</p>
+                </div>
+                {ev.weaknesses && (
+                  <div>
+                    <span className="font-black text-amber-700 uppercase text-[10px]">
+                      À améliorer :
+                    </span>
+                    <p className="text-navy/80 mt-0.5">{ev.weaknesses}</p>
+                  </div>
+                )}
+                {ev.recommendation && (
+                  <div className="rounded-xl bg-teal-50 border border-teal-200/70 p-2.5">
+                    <span className="font-black text-teal-dark uppercase text-[10px]">
+                      Recommandation :
+                    </span>
+                    <p className="text-navy mt-0.5 font-medium">{ev.recommendation}</p>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
       )}
     </div>
   );

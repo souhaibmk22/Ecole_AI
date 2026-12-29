@@ -39,14 +39,17 @@ export default function CartDrawerModal() {
 
   const [step, setStep] = useState<"cart" | "info" | "payment" | "success">("cart");
   const [paymentMode, setPaymentMode] = useState<"card" | "school">("card");
-  const [selectedCenter, setSelectedCenter] = useState<string>("Centre Ville (Siège)");
+  const [selectedCenter, setSelectedCenter] = useState<string>("Campus Sidi Bel Abbès (Présentiel)");
   
-  // Form fields
-  const [studentLastName, setStudentLastName] = useState("Dupont");
-  const [studentFirstName, setStudentFirstName] = useState("Lucas");
-  const [parentEmail, setParentEmail] = useState("parent.dupont@gmail.com");
-  const [parentPhone, setParentPhone] = useState("06 12 34 56 78");
-  const [studentLevel, setStudentLevel] = useState("3ème (Collège)");
+  // Form fields (choix explicite : Parent + Enfant vs Élève seul)
+  const [enrollmentType, setEnrollmentType] = useState<"PARENT_AND_CHILD" | "STUDENT_ONLY">("PARENT_AND_CHILD");
+  const [parentLastName, setParentLastName] = useState("");
+  const [parentFirstName, setParentFirstName] = useState("");
+  const [studentLastName, setStudentLastName] = useState("");
+  const [studentFirstName, setStudentFirstName] = useState("");
+  const [parentEmail, setParentEmail] = useState("");
+  const [parentPhone, setParentPhone] = useState("");
+  const [studentLevel, setStudentLevel] = useState("3AS (BAC)");
   
   // Card fake inputs
   const [cardNumber, setCardNumber] = useState("4970 •••• •••• 4242");
@@ -62,21 +65,65 @@ export default function CartDrawerModal() {
   const currency = "DA";
 
   const handleNextStep = () => {
-    if (step === "cart") setStep("info");
-    else if (step === "info") setStep("payment");
+    if (step === "cart") {
+      setStep("info");
+    } else if (step === "info") {
+      if (
+        !studentFirstName.trim() ||
+        !studentLastName.trim() ||
+        !parentEmail.trim() ||
+        !parentPhone.trim() ||
+        (enrollmentType === "PARENT_AND_CHILD" && (!parentFirstName.trim() || !parentLastName.trim()))
+      ) {
+        alert("Veuillez remplir tous les champs obligatoires (*).");
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parentEmail.trim())) {
+        alert("Adresse email invalide (ex : nom@gmail.com).");
+        return;
+      }
+      setStep("payment");
+    }
   };
 
   const handleProcessPayment = async () => {
+    if (
+      !studentFirstName.trim() ||
+      !studentLastName.trim() ||
+      !parentEmail.trim() ||
+      !parentPhone.trim() ||
+      (enrollmentType === "PARENT_AND_CHILD" && (!parentFirstName.trim() || !parentLastName.trim()))
+    ) {
+      alert("Veuillez renseigner tous les champs obligatoires (nom, prénom, email et téléphone).");
+      setStep("info");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parentEmail.trim())) {
+      alert("Veuillez saisir une adresse email valide (ex : nom@gmail.com).");
+      setStep("info");
+      return;
+    }
     setSubmittingOrder(true);
     try {
       const res = await submitCartEnrollmentAction({
+        enrollmentType,
         offerIds: items.map((it) => it.offer.id),
+        offerTitles: items.map((it) => it.offer.title),
+        totalAmountDa: totalPrice,
         paymentMode,
         studentFirstName,
         studentLastName,
+        studentLevel,
+        parentFirstName,
+        parentLastName,
         parentEmail,
         parentPhone,
+        campus: selectedCenter,
       });
+      if (!res.success) {
+        alert(res.message || "Erreur lors de l'envoi de votre pré-inscription.");
+        return;
+      }
       setConfirmationCode(res.reference);
       setStep("success");
     } finally {
@@ -334,6 +381,66 @@ export default function CartDrawerModal() {
                   </p>
                 </div>
 
+                {/* Choix explicite : Parent + Enfant vs Élève seul */}
+                <div className="bg-slate-100 p-1 rounded-2xl grid grid-cols-2 gap-1.5 border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setEnrollmentType("PARENT_AND_CHILD")}
+                    className={`py-2.5 px-3 rounded-xl text-[11px] font-black transition-all cursor-pointer ${
+                      enrollmentType === "PARENT_AND_CHILD"
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    👨‍👧 Avec un parent (2 comptes)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEnrollmentType("STUDENT_ONLY")}
+                    className={`py-2.5 px-3 rounded-xl text-[11px] font-black transition-all cursor-pointer ${
+                      enrollmentType === "STUDENT_ONLY"
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    🎓 Élève seul (1 compte)
+                  </button>
+                </div>
+
+                {enrollmentType === "PARENT_AND_CHILD" && (
+                  <div className="bg-blue-50/50 border border-blue-100 rounded-2xl p-3.5 space-y-2.5">
+                    <div className="text-[10px] font-black uppercase tracking-wider text-blue-700">
+                      Informations du Parent / Tuteur
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          Nom du parent *
+                        </label>
+                        <input
+                          type="text"
+                          value={parentLastName}
+                          onChange={(e) => setParentLastName(e.target.value)}
+                          placeholder="Ex : Zerrouki"
+                          className="w-full text-xs font-semibold px-3 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          Prénom du parent *
+                        </label>
+                        <input
+                          type="text"
+                          value={parentFirstName}
+                          onChange={(e) => setParentFirstName(e.target.value)}
+                          placeholder="Ex : Kamel"
+                          className="w-full text-xs font-semibold px-3 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -368,14 +475,13 @@ export default function CartDrawerModal() {
                     onChange={(e) => setStudentLevel(e.target.value)}
                     className="w-full text-xs font-semibold px-3 py-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="6ème (Collège)">6ème (Collège)</option>
-                    <option value="5ème (Collège)">5ème (Collège)</option>
-                    <option value="4ème (Collège)">4ème (Collège)</option>
-                    <option value="3ème (Collège)">3ème (Collège) - Prépa Brevet</option>
-                    <option value="Seconde (Lycée)">Seconde générale &amp; techno</option>
-                    <option value="Première (Lycée)">Première Spécialités</option>
-                    <option value="Terminale (Lycée)">Terminale Spécialités - Objectif Bac</option>
-                    <option value="Supérieur">Études Supérieures / Prépa</option>
+                    <option value="1AP – 5AP (Primaire)">Primaire (1AP – 5AP)</option>
+                    <option value="1AM – 3AM (CEM)">Collège / CEM (1AM – 3AM)</option>
+                    <option value="4AM (BEM)">4AM — Préparation BEM</option>
+                    <option value="1AS (Lycée)">1AS — Lycée</option>
+                    <option value="2AS (Lycée)">2AS — Lycée</option>
+                    <option value="3AS (BAC)">3AS — Objectif BAC</option>
+                    <option value="Supérieur">Études Supérieures / Formation</option>
                   </select>
                 </div>
 
@@ -416,17 +522,14 @@ export default function CartDrawerModal() {
                     onChange={(e) => setSelectedCenter(e.target.value)}
                     className="w-full text-xs font-semibold px-3 py-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="Centre Ville (Siège) - 12 rue des Écoles, Paris">
-                      Centre Ville (Siège) - 12 rue des Écoles, 75005 Paris
+                    <option value="Campus Sidi Bel Abbès (Présentiel)">
+                      Campus Sidi Bel Abbès (Boulevard de la Macta)
                     </option>
-                    <option value="Centre Ouest - 18 av. Victor Hugo, Boulogne">
-                      Centre Ouest - 18 av. Victor Hugo, 92100 Boulogne
-                    </option>
-                    <option value="Centre Est - 7 av. de la République, Montreuil">
-                      Centre Est - 7 av. de la République, 93100 Montreuil
-                    </option>
-                    <option value="100% En Direct & Visioconférence HD">
+                    <option value="100% En Ligne & Visioconférence HD">
                       100% En Ligne &amp; Visioconférence Interactive
+                    </option>
+                    <option value="Hybride (Présentiel + En Ligne)">
+                      Hybride (Présentiel + En Ligne)
                     </option>
                   </select>
                 </div>
@@ -572,18 +675,18 @@ export default function CartDrawerModal() {
                 </div>
 
                 <div>
-                  <span className="text-[11px] font-black uppercase tracking-wider px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    {paymentMode === "card" ? "Inscription Validée & Autorisée" : "Pré-inscription Confirmée"}
+                  <span className="text-[11px] font-black uppercase tracking-wider px-3 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                    En attente de validation Admin
                   </span>
                   <h3 className="text-xl font-black text-slate-900 mt-2">
-                    Félicitations pour votre inscription !
+                    Demande de pré-inscription envoyée !
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 max-w-sm mx-auto">
-                    Le dossier pédagogique pour <strong className="text-slate-900 font-bold">{studentFirstName} {studentLastName}</strong> ({studentLevel}) a bien été enregistré.
+                    Le dossier de <strong className="text-slate-900 font-bold">{studentFirstName} {studentLastName}</strong> ({studentLevel}) a bien été transmis à l&apos;administration.
                   </p>
                 </div>
 
-                {/* Card récapitulatif du reçu */}
+                {/* Card récapitulatif du dossier */}
                 <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 text-left space-y-3">
                   <div className="flex items-center justify-between pb-2 border-b border-slate-200">
                     <span className="text-xs text-slate-500">Numéro de dossier :</span>
@@ -592,19 +695,19 @@ export default function CartDrawerModal() {
 
                   <div className="flex items-center justify-between pb-2 border-b border-slate-200">
                     <span className="text-xs text-slate-500">Statut administratif :</span>
-                    <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
-                      <FileCheck className="w-3.5 h-3.5" />
-                      {paymentMode === "card" ? "Payé & Validé" : "Réservé (Règlement sur place)"}
+                    <span className="text-xs font-bold text-amber-700 flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5" />
+                      En attente de validation
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-                    <span className="text-xs text-slate-500">Centre d&apos;accueil :</span>
+                    <span className="text-xs text-slate-500">Campus / Mode :</span>
                     <span className="text-xs font-semibold text-slate-800">{selectedCenter}</span>
                   </div>
 
                   <div className="flex items-center justify-between text-xs font-bold">
-                    <span className="text-slate-700">Montant :</span>
+                    <span className="text-slate-700">Montant estimé :</span>
                     <span className="text-slate-900 font-black">{totalPrice.toLocaleString("fr-FR")} {currency}</span>
                   </div>
                 </div>
@@ -613,27 +716,19 @@ export default function CartDrawerModal() {
                 <div className="bg-blue-50/70 p-3.5 rounded-2xl border border-blue-200 text-left text-xs space-y-1">
                   <div className="font-bold text-blue-900 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Notification envoyée par email &amp; SMS</span>
+                    <span>Identifiants envoyés après validation</span>
                   </div>
                   <p className="text-blue-800 text-[11px]">
-                    Un accusé de réception et le calendrier des séances ont été envoyés à <strong>{parentEmail}</strong>.
+                    Dès que notre administration valide votre dossier, vos accès (<strong>email officiel + mot de passe temporaire</strong> Parent &amp; Élève) seront envoyés à <strong>{parentEmail}</strong>.
                   </p>
                 </div>
 
-                {/* Actions directes */}
-                <div className="pt-2 flex flex-col sm:flex-row items-center gap-3">
-                  <Link
-                    href="/etudiant"
-                    onClick={handleClose}
-                    className="w-full sm:flex-1 py-3 px-4 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md shadow-blue-600/20 text-center flex items-center justify-center gap-1.5"
-                  >
-                    <span>Accéder à l&apos;espace élève</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Link>
-
+                {/* Action propre : fermer (pas de redirection prématurée vers /etudiant) */}
+                <div className="pt-2">
                   <button
+                    type="button"
                     onClick={handleClose}
-                    className="w-full sm:w-auto py-3 px-5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs text-center cursor-pointer"
+                    className="w-full py-3 px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs text-center cursor-pointer"
                   >
                     Fermer
                   </button>

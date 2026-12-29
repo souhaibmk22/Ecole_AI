@@ -1,13 +1,16 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { Users, GraduationCap, Search, Loader2, ChevronLeft, ChevronRight, CheckCircle2, Clock, XCircle, AlertCircle } from "lucide-react";
+import { Users, GraduationCap, Search, Loader2, ChevronLeft, ChevronRight, CheckCircle2, Clock, XCircle, AlertCircle, Printer } from "lucide-react";
 import { fetchPaginatedAttendanceAction, markTeacherPresenceAction } from "./actions";
+import { filterItemsByPeriod, printAttendancePdf } from "@/lib/printAttendancePdf";
 
 interface ServerAttendanceHistoryPanelProps {
-  allClasses: Array<{ id: string; name: string }>;
-  allSubjects: Array<{ id: string; name: string }>;
-  sessions: Array<{ id: string; title: string; startTime: string; teacher?: any; teacherPresence?: string }>;
+  allClasses: Array<{ id: string; name: string; levelCode?: string | null }>;
+  allSubjects: Array<{ id: string; name: string; classGroupId?: string; className?: string; levelCode?: string | null }>;
+  allTeachers?: Array<{ id: string; firstName: string; lastName: string }>;
+  allStudents?: Array<{ id: string; firstName: string; lastName: string; classGroupIds?: string[] }>;
+  sessions: Array<{ id: string; title: string; startTime: string; classGroupId?: string | null; subjectId?: string | null; teacher?: any; teacherPresence?: string; subject?: { id?: string; name?: string; classGroupId?: string; className?: string } | null }>;
 }
 
 const STATUS_STYLE: Record<string, string> = {
@@ -20,13 +23,22 @@ const STATUS_STYLE: Record<string, string> = {
 export default function ServerAttendanceHistoryPanel({
   allClasses,
   allSubjects,
+  allTeachers = [],
+  allStudents = [],
   sessions,
 }: ServerAttendanceHistoryPanelProps) {
   const [target, setTarget] = useState<"STUDENTS" | "TEACHERS">("STUDENTS");
   const [classGroupId, setClassGroupId] = useState("ALL");
   const [subjectId, setSubjectId] = useState("ALL");
   const [status, setStatus] = useState("ALL");
+  const [period, setPeriod] = useState("30D");
   const [search, setSearch] = useState("");
+  const [appliedFilters, setAppliedFilters] = useState({
+    classGroupId: "ALL",
+    subjectId: "ALL",
+    status: "ALL",
+    search: "",
+  });
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<{ items: any[]; total: number; totalPages: number; stats: any }>({
@@ -47,10 +59,10 @@ export default function ServerAttendanceHistoryPanel({
     setLoading(true);
     const res = await fetchPaginatedAttendanceAction({
       target,
-      classGroupId,
-      subjectId,
-      status,
-      search,
+      classGroupId: appliedFilters.classGroupId,
+      subjectId: appliedFilters.subjectId,
+      status: appliedFilters.status,
+      search: appliedFilters.search,
       page,
       limit: 10,
     });
@@ -63,7 +75,12 @@ export default function ServerAttendanceHistoryPanel({
       });
     }
     setLoading(false);
-  }, [target, classGroupId, subjectId, status, search, page]);
+  }, [target, appliedFilters, page]);
+
+  const handleApplyFilters = () => {
+    setPage(1);
+    setAppliedFilters({ classGroupId, subjectId, status, search });
+  };
 
   useEffect(() => {
     loadHistory();
@@ -89,6 +106,56 @@ export default function ServerAttendanceHistoryPanel({
       alert(res.error || "Erreur pointage professeur.");
     }
   };
+
+  const handlePrintPdf = () => {
+    const filtered = filterItemsByPeriod(data.items, period);
+    printAttendancePdf({
+      title:
+        target === "TEACHERS"
+          ? "Fiche de Présence Enseignants (Justificatif de Paie)"
+          : "Fiche de Présence Élèves",
+      subtitle: `Période : ${period} • Filtre : ${appliedFilters.search || "Tous"} • Statut : ${appliedFilters.status}`,
+      personLabel: target === "TEACHERS" ? "Professeur" : "Élève",
+      items: filtered,
+      stats: period === "ALL" ? data.stats : null,
+    });
+  };
+
+  const selectedClassObj = allClasses.find((c) => c.id === classGroupId);
+
+  const filteredStudents =
+    classGroupId === "ALL"
+      ? allStudents
+      : allStudents.filter((s) => (s.classGroupIds || []).includes(classGroupId));
+
+  const sessionSubjectIdsForClass = new Set(
+    sessions
+      .filter((s) => {
+        if (classGroupId === "ALL") return true;
+        return (
+          s.classGroupId === classGroupId ||
+          s.subject?.classGroupId === classGroupId ||
+          (selectedClassObj &&
+            s.subject?.className &&
+            s.subject.className.trim().toLowerCase() ===
+              selectedClassObj.name.trim().toLowerCase())
+        );
+      })
+      .map((s) => s.subjectId || s.subject?.id)
+      .filter(Boolean) as string[]
+  );
+
+  const filteredSubjects =
+    classGroupId === "ALL"
+      ? allSubjects
+      : allSubjects.filter(
+          (sub) =>
+            sessionSubjectIdsForClass.has(sub.id) ||
+            (selectedClassObj?.levelCode &&
+              sub.levelCode &&
+              sub.levelCode === selectedClassObj.levelCode) ||
+            sub.classGroupId === classGroupId
+        );
 
   return (
     <div className="space-y-6">
@@ -172,11 +239,23 @@ export default function ServerAttendanceHistoryPanel({
             </p>
           </div>
 
-          <div className="flex items-center gap-1 bg-blue-vlight p-1 rounded-xl self-start">
+          <div className="flex flex-wrap items-center gap-2 self-start">
+            <button
+              type="button"
+              onClick={handlePrintPdf}
+              className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-navy/15 text-navy text-xs font-black flex items-center gap-1.5 cursor-pointer"
+              title="Imprimer la fiche de présence en PDF (justificatif assiduité / paie prof)"
+            >
+              <Printer className="w-3.5 h-3.5 text-orange" />
+              Imprimer PDF
+            </button>
+            <div className="flex items-center gap-1 bg-blue-vlight p-1 rounded-xl">
             <button
               type="button"
               onClick={() => {
                 setTarget("STUDENTS");
+                setSearch("");
+                setAppliedFilters((prev) => ({ ...prev, search: "" }));
                 setPage(1);
               }}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
@@ -190,6 +269,8 @@ export default function ServerAttendanceHistoryPanel({
               type="button"
               onClick={() => {
                 setTarget("TEACHERS");
+                setSearch("");
+                setAppliedFilters((prev) => ({ ...prev, search: "" }));
                 setPage(1);
               }}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
@@ -199,31 +280,21 @@ export default function ServerAttendanceHistoryPanel({
               <GraduationCap className="w-3.5 h-3.5" />
               Professeurs
             </button>
+            </div>
           </div>
         </div>
 
-        {/* Filtres serveur */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-navy/40 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Rechercher nom, séance..."
-              className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-navy/15 rounded-xl text-xs text-navy"
-            />
-          </div>
+        {/* Filtres serveur en cascade (gauche → droite : Classe → Élève/Prof → Matière → Statut → Période → Appliquer) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-center">
           <select
             value={classGroupId}
             onChange={(e) => {
               setClassGroupId(e.target.value);
+              if (target === "STUDENTS") setSearch("");
+              setSubjectId("ALL");
               setPage(1);
             }}
-            className="px-3 py-2 bg-slate-50 border border-navy/15 rounded-xl text-xs font-bold text-navy"
+            className="px-3 py-2 bg-slate-50 border border-navy/15 rounded-xl text-xs font-bold text-navy cursor-pointer"
           >
             <option value="ALL">Toutes les classes</option>
             {allClasses.map((c) => (
@@ -231,15 +302,44 @@ export default function ServerAttendanceHistoryPanel({
             ))}
           </select>
           <select
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="px-3 py-2 bg-slate-50 border border-navy/15 rounded-xl text-xs font-bold text-navy cursor-pointer"
+          >
+            <option value="">
+              {target === "TEACHERS"
+                ? "Tous les professeurs"
+                : classGroupId === "ALL"
+                ? "Tous les élèves"
+                : `Élèves de la classe (${filteredStudents.length})`}
+            </option>
+            {(target === "TEACHERS" ? allTeachers : filteredStudents).map((p) => {
+              const name = `${p.firstName || ""} ${p.lastName || ""}`.trim();
+              if (!name) return null;
+              return (
+                <option key={p.id} value={name}>
+                  {name}
+                </option>
+              );
+            })}
+          </select>
+          <select
             value={subjectId}
             onChange={(e) => {
               setSubjectId(e.target.value);
               setPage(1);
             }}
-            className="px-3 py-2 bg-slate-50 border border-navy/15 rounded-xl text-xs font-bold text-navy"
+            disabled={classGroupId !== "ALL" && filteredSubjects.length === 0}
+            className="px-3 py-2 bg-slate-50 border border-navy/15 rounded-xl text-xs font-bold text-navy disabled:opacity-50"
           >
-            <option value="ALL">Toutes les matières</option>
-            {allSubjects.map((s) => (
+            <option value="ALL">
+              {classGroupId === "ALL"
+                ? "Toutes les matières"
+                : filteredSubjects.length === 0
+                ? "Aucune matière"
+                : `Matières (${filteredSubjects.length})`}
+            </option>
+            {filteredSubjects.map((s) => (
               <option key={s.id} value={s.id}>{s.name}</option>
             ))}
           </select>
@@ -257,6 +357,25 @@ export default function ServerAttendanceHistoryPanel({
             <option value="ABSENT">ABSENT</option>
             <option value="EXCUSE">EXCUSÉ</option>
           </select>
+          <select
+            value={period}
+            onChange={(e) => setPeriod(e.target.value)}
+            className="px-3 py-2 bg-slate-50 border border-navy/15 rounded-xl text-xs font-bold text-navy"
+          >
+            <option value="ALL">Toute période</option>
+            <option value="7D">7 derniers jours</option>
+            <option value="30D">30 derniers jours</option>
+            <option value="THIS_MONTH">Ce mois</option>
+            <option value="LAST_MONTH">Mois dernier</option>
+            <option value="90D">3 derniers mois</option>
+          </select>
+          <button
+            type="button"
+            onClick={handleApplyFilters}
+            className="px-4 py-2 rounded-xl bg-navy hover:bg-navy/90 text-white text-xs font-black cursor-pointer whitespace-nowrap"
+          >
+            Appliquer
+          </button>
         </div>
 
         {/* Stats SQL */}
