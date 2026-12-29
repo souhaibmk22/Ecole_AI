@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import { PrismaService, buildBasePseudo, isAccessGranted } from '@app/common';
 import { UserRole } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import * as nodemailer from 'nodemailer';
 
 @Injectable()
 export class AuthService {
@@ -235,7 +236,7 @@ export class AuthService {
       dto.actorRole === UserRole.DIRECTION ||
       dto.actorRole === UserRole.SUPER_ADMIN;
 
-    // Règle métier (CR 09/11) : nom & prénom d'un élève restent en lecture seule sauf action Admin/Direction
+    // Règle métier : état civil + email institutionnel d'un élève restent en lecture seule sauf Admin/Direction
     const canEditIdentity = isAdminActor || existing.role !== UserRole.ETUDIANT;
 
     const updated = await this.prisma.profile.update({
@@ -243,7 +244,7 @@ export class AuthService {
       data: {
         firstName: canEditIdentity && dto.firstName?.trim() ? dto.firstName.trim() : existing.firstName,
         lastName: canEditIdentity && dto.lastName?.trim() ? dto.lastName.trim() : existing.lastName,
-        email: cleanEmail,
+        email: canEditIdentity ? cleanEmail : existing.email,
         phone: dto.phone !== undefined ? (dto.phone.trim() || null) : existing.phone,
         address: dto.address !== undefined ? (dto.address.trim() || null) : existing.address,
         schoolOrigin:
@@ -283,6 +284,175 @@ export class AuthService {
     });
 
     return updated;
+  }
+
+  /**
+   * Mot de passe oublié (double mode) :
+   * 1) Crée TOUJOURS une notification pour l'Administration / Direction (zéro coût, immédiat)
+   * 2) Si SMTP_HOST/SMTP_USER/SMTP_PASS sont renseignés (ex: Gmail App Password, Brevo, Mailtrap),
+   *    envoie aussi un vrai email de confirmation.
+   */
+  async requestPasswordReset(identifier: string) {
+    const clean = (identifier || '').trim().toLowerCase();
+    if (!clean) {
+      throw new RpcException({
+        statusCode: 400,
+        message: 'Veuillez saisir votre pseudo ou adresse email.',
+      });
+    }
+
+    const user = await this.prisma.profile.findFirst({
+      where: {
+        OR: [{ email: clean }, { pseudo: clean }],
+      },
+      select: { id: true, pseudo: true, email: true, firstName: true, lastName: true, role: true },
+    });
+
+    const genericMsg =
+      "Si un compte correspond à cet identifiant, l'administration a été notifiée et un email est envoyé si la messagerie SMTP est configurée.";
+
+    if (!user) {
+      return { success: true, emailSent: false, adminNotified: false, message: genericMsg };
+    }
+
+    // 1. Notifier tous les comptes Admin / Direction
+    const admins = await this.prisma.profile.findMany({
+      where: { role: { in: [UserRole.ADMIN, UserRole.DIRECTION, UserRole.SUPER_ADMIN] } },
+      select: { id: true },
+    });
+    const fullName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.pseudo;
+    if (admins.length > 0 && this.prisma.notification?.createMany) {
+      await this.prisma.notification.createMany({
+        data: admins.map((a) => ({
+          userId: a.id,
+          type: 'PASSWORD_RESET_REQUEST',
+          title: 'Demande de réinitialisation MDP',
+          message: `${fullName} (@${user.pseudo}) demande la réinitialisation de son mot de passe.`,
+          linkUrl: `/admin/utilisateurs/${user.id}?tab=password`,
+        })),
+      });
+    }
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: user.id,
+        action: 'PASSWORD_RESET_REQUESTED',
+        targetResource: user.id,
+        details: { pseudo: user.pseudo, email: user.email },
+      },
+    });
+
+    // 2. Générer un lien de réinitialisation signé (expire dans 30 min) + envoi SMTP
+    const resetToken = this.jwtService.sign(
+      { sub: user.id, pseudo: user.pseudo, purpose: 'password_reset' },
+      { expiresIn: '30m' },
+    );
+    const frontendBase = (process.env.FRONTEND_URL || 'http://localhost:3005').replace(/\/$/, '');
+    const resetLink = `${frontendBase}/reset-password?token=${encodeURIComponent(resetToken)}`;
+
+    let emailSent = false;
+    const smtpHost = process.env.SMTP_HOST;
+    const smtpUser = process.env.SMTP_USER;
+    const smtpPass = process.env.SMTP_PASS;
+    if (smtpHost && smtpUser && smtpPass && user.email) {
+      try {
+        const transporter = nodemailer.createTransport({
+          host: smtpHost,
+          port: Number(process.env.SMTP_PORT || 587),
+          secure: Number(process.env.SMTP_PORT || 587) === 465,
+          auth: { user: smtpUser, pass: smtpPass },
+        });
+        await transporter.sendMail({
+          from: process.env.SMTP_FROM || `"École SoutienPlus" <${smtpUser}>`,
+          to: user.email,
+          subject: 'Réinitialisez votre mot de passe — École SoutienPlus',
+          text:
+            `Bonjour ${fullName},\n\n` +
+            `Cliquez sur ce lien (valable 30 minutes) pour choisir un nouveau mot de passe pour le compte @${user.pseudo} :\n` +
+            `${resetLink}\n\n` +
+            `Si vous n'êtes pas à l'origine de cette demande, ignorez simplement cet email.\n\n` +
+            `— L'équipe École SoutienPlus`,
+          html:
+            `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e5e7eb;border-radius:16px;">` +
+            `<h2 style="color:#0f2b3c;margin:0 0 12px;">Réinitialisation de mot de passe</h2>` +
+            `<p style="color:#334155;font-size:14px;">Bonjour <strong>${fullName}</strong>,</p>` +
+            `<p style="color:#334155;font-size:14px;">Cliquez sur le bouton ci-dessous pour définir un nouveau mot de passe pour votre compte <code>@${user.pseudo}</code> (lien valable <strong>30 minutes</strong>) :</p>` +
+            `<p style="margin:24px 0;"><a href="${resetLink}" style="background:#f97316;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:bold;display:inline-block;">Choisir un nouveau mot de passe</a></p>` +
+            `<p style="color:#64748b;font-size:12px;">Ou copiez ce lien dans votre navigateur :<br/><a href="${resetLink}">${resetLink}</a></p>` +
+            `<p style="color:#94a3b8;font-size:11px;margin-top:20px;">Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.</p>` +
+            `</div>`,
+        });
+        emailSent = true;
+      } catch (err) {
+        console.warn('SMTP sendMail skipped/failed:', (err as any)?.message);
+      }
+    }
+
+    return {
+      success: true,
+      emailSent,
+      adminNotified: admins.length > 0,
+      message: emailSent
+        ? 'Un lien de réinitialisation (valable 30 min) vous a été envoyé par email.'
+        : genericMsg,
+    };
+  }
+
+  /**
+   * Validation du lien reçu par email et mise à jour du mot de passe
+   */
+  async resetPasswordWithToken(dto: { token: string; newPassword: string }) {
+    if (!dto.token) {
+      throw new RpcException({ statusCode: 400, message: 'Lien de réinitialisation manquant.' });
+    }
+    if (!dto.newPassword || dto.newPassword.length < 6) {
+      throw new RpcException({
+        statusCode: 400,
+        message: 'Le nouveau mot de passe doit contenir au moins 6 caractères.',
+      });
+    }
+
+    let payload: any;
+    try {
+      payload = await this.jwtService.verifyAsync(dto.token);
+    } catch {
+      throw new RpcException({
+        statusCode: 401,
+        message: 'Lien invalide ou expiré (30 min). Veuillez refaire une demande.',
+      });
+    }
+
+    if (payload?.purpose !== 'password_reset' || !payload?.sub) {
+      throw new RpcException({
+        statusCode: 401,
+        message: 'Token de réinitialisation invalide.',
+      });
+    }
+
+    const user = await this.prisma.profile.findUnique({ where: { id: payload.sub } });
+    if (!user) {
+      throw new RpcException({ statusCode: 404, message: 'Compte introuvable.' });
+    }
+
+    const newHash = await bcrypt.hash(dto.newPassword, 10);
+    await this.prisma.profile.update({
+      where: { id: user.id },
+      data: { passwordHash: newHash },
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: user.id,
+        action: 'PASSWORD_RESET_BY_EMAIL_LINK',
+        targetResource: user.id,
+        details: { pseudo: user.pseudo },
+      },
+    });
+
+    return {
+      success: true,
+      message: 'Votre mot de passe a été réinitialisé avec succès. Vous pouvez vous connecter.',
+    };
   }
 
   async changePassword(dto: { userId: string; currentPassword: string; newPassword: string }) {

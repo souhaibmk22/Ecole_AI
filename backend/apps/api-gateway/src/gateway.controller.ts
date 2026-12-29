@@ -91,6 +91,27 @@ export class GatewayController {
   }
 
   @ApiTags('Auth & Utilisateurs (MS-Auth)')
+  @Post('auth/forgot-password')
+  @ApiOperation({ summary: 'Demande de réinitialisation de mot de passe (lien email signé 30 min + notif Admin)' })
+  async forgotPassword(@Body() body: { identifier: string }) {
+    const res = await this.sendRpc(this.authClient, AUTH_PATTERNS.REQUEST_PASSWORD_RESET, {
+      identifier: body?.identifier || '',
+    });
+    this.realtime.emitNotificationRefresh('password_reset_request');
+    return res;
+  }
+
+  @ApiTags('Auth & Utilisateurs (MS-Auth)')
+  @Post('auth/reset-password')
+  @ApiOperation({ summary: 'Réinitialiser son mot de passe via le lien signé reçu par email' })
+  resetPasswordWithToken(@Body() body: { token: string; newPassword: string }) {
+    return this.sendRpc(this.authClient, AUTH_PATTERNS.RESET_PASSWORD_WITH_TOKEN, {
+      token: body?.token || '',
+      newPassword: body?.newPassword || '',
+    });
+  }
+
+  @ApiTags('Auth & Utilisateurs (MS-Auth)')
   @Get('users')
   @ApiQuery({ name: 'role', required: false })
   @ApiOperation({ summary: 'Lister les profils (filtrable par rôle)' })

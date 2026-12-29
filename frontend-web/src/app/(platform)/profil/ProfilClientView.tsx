@@ -28,6 +28,11 @@ export default function ProfilClientView({
   const [lastName, setLastName] = useState(profile.lastName || "");
   const [phone, setPhone] = useState(profile.phone || "");
   const [email, setEmail] = useState(profile.email || "");
+  const [emergencyContact, setEmergencyContact] = useState((profile as any).emergencyContact || "");
+  const dateOfBirthRaw = (profile as any).dateOfBirth;
+  const dateOfBirthFormatted = dateOfBirthRaw
+    ? new Date(dateOfBirthRaw).toISOString().slice(0, 10)
+    : "";
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
   const [profileErr, setProfileErr] = useState<string | null>(null);
@@ -44,7 +49,7 @@ export default function ProfilClientView({
     setSavingProfile(true);
     setProfileMsg(null);
     setProfileErr(null);
-    const res = await updateMyProfileAction({ firstName, lastName, phone, email });
+    const res = await updateMyProfileAction({ firstName, lastName, phone, email, emergencyContact });
     setSavingProfile(false);
     if (res.success) {
       setProfileMsg("Informations mises à jour avec succès.");
@@ -113,7 +118,7 @@ export default function ProfilClientView({
             <div className="bg-amber-50 border border-amber-200 rounded-2xl px-3.5 py-2.5 text-xs text-amber-800 flex items-start gap-2">
               <Lock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <span>
-                Conformément au règlement, le nom et le prénom d&apos;un élève sont en lecture seule. Contactez l&apos;administration pour toute correction.
+                Conformément au règlement, le nom, le prénom, la date de naissance et l&apos;email institutionnel d&apos;un élève sont en lecture seule. Contactez l&apos;administration pour toute correction.
               </span>
             </div>
           )}
@@ -146,12 +151,20 @@ export default function ProfilClientView({
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-navy uppercase mb-1">Adresse Email</label>
+            <label className="block text-[11px] font-bold text-navy uppercase mb-1">
+              {isStudent ? "Adresse Email institutionnelle" : "Adresse Email"}
+            </label>
             <input
               type="email"
               value={email}
+              readOnly={isStudent}
+              disabled={isStudent}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-slate-50 focus:bg-white border border-navy/15 rounded-xl text-xs font-bold text-navy focus:border-turquoise outline-none"
+              className={`w-full px-3.5 py-2.5 border border-navy/15 rounded-xl text-xs font-bold outline-none ${
+                isStudent
+                  ? "bg-slate-100 text-navy/60 cursor-not-allowed"
+                  : "bg-slate-50 focus:bg-white text-navy focus:border-turquoise"
+              }`}
             />
           </div>
 
@@ -165,6 +178,35 @@ export default function ProfilClientView({
               className="w-full px-3.5 py-2.5 bg-slate-50 focus:bg-white border border-navy/15 rounded-xl text-xs font-bold text-navy focus:border-turquoise outline-none"
             />
           </div>
+
+          {isStudent && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-navy uppercase mb-1">
+                  Date de naissance
+                </label>
+                <input
+                  type="date"
+                  value={dateOfBirthFormatted}
+                  readOnly
+                  disabled
+                  className="w-full px-3.5 py-2.5 border border-navy/15 rounded-xl text-xs font-bold bg-slate-100 text-navy/60 cursor-not-allowed outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-navy uppercase mb-1">
+                  Contact d&apos;urgence
+                </label>
+                <input
+                  type="text"
+                  value={emergencyContact}
+                  onChange={(e) => setEmergencyContact(e.target.value)}
+                  placeholder="Nom & tél. d'un proche"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 focus:bg-white border border-navy/15 rounded-xl text-xs font-bold text-navy focus:border-turquoise outline-none"
+                />
+              </div>
+            </div>
+          )}
 
           {profileMsg && (
             <div className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl flex items-center gap-1.5">

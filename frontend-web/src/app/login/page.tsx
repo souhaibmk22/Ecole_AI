@@ -19,8 +19,12 @@ import {
   Heart,
   KeyRound,
   Shield,
+  X,
+  CheckCircle2,
+  Loader2,
 } from "lucide-react";
 import { ROLE_HOME, type Role } from "@/lib/types";
+import { gatewayFetch } from "@/lib/api";
 import { loginWithGatewayAction } from "./actions";
 
 const GATEWAY_DEMO_ACCOUNTS: Record<Role, { identifier: string; label: string }> = {
@@ -43,6 +47,35 @@ function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotIdentifier, setForgotIdentifier] = useState("");
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotMsg, setForgotMsg] = useState<string | null>(null);
+  const [forgotErr, setForgotErr] = useState<string | null>(null);
+
+  const handleForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setForgotLoading(true);
+    setForgotMsg(null);
+    setForgotErr(null);
+    try {
+      const res = await gatewayFetch<{ message?: string; emailSent?: boolean }>(
+        "/auth/forgot-password",
+        {
+          method: "POST",
+          body: JSON.stringify({ identifier: forgotIdentifier.trim() }),
+        }
+      );
+      setForgotMsg(
+        res?.message ||
+          "Demande enregistrée : l'administration a été notifiée."
+      );
+    } catch (err: any) {
+      setForgotErr(err?.message || "Impossible d'envoyer la demande.");
+    } finally {
+      setForgotLoading(false);
+    }
+  };
 
   const performLogin = async (identifier: string, pwd: string, fallbackRole?: Role) => {
     setLoading(true);
@@ -217,9 +250,23 @@ function LoginForm() {
         </div>
 
         <div>
-          <label className="block text-xs font-bold uppercase tracking-wider text-navy mb-2">
-            Mot de Passe
-          </label>
+          <div className="flex items-center justify-between mb-2">
+            <label className="block text-xs font-bold uppercase tracking-wider text-navy">
+              Mot de Passe
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setForgotIdentifier(email);
+                setForgotMsg(null);
+                setForgotErr(null);
+                setForgotOpen(true);
+              }}
+              className="text-[11px] font-bold text-teal-dark hover:underline cursor-pointer"
+            >
+              Mot de passe oublié ?
+            </button>
+          </div>
           <div className="relative">
             <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-navy/40">
               <Lock className="w-4 h-4" />
@@ -274,6 +321,68 @@ function LoginForm() {
           <span>Authentification JWT sécurisée — API Gateway Microservices</span>
         </div>
       </div>
+
+      {/* Modale Mot de passe oublié (notif Admin + SMTP gratuit optionnel) */}
+      {forgotOpen && (
+        <div className="fixed inset-0 z-50 bg-navy/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-navy/10 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-5 h-5 text-orange" />
+                <h2 className="text-base font-black text-navy">Mot de passe oublié</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setForgotOpen(false)}
+                className="p-1.5 rounded-xl text-navy/40 hover:text-navy hover:bg-navy/5 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-navy/60">
+              Saisissez votre <strong>pseudo</strong> ou <strong>adresse email</strong>. L&apos;administration recevra une notification immédiate (et un email vous sera envoyé si SMTP est activé).
+            </p>
+            <form onSubmit={handleForgotSubmit} className="space-y-3">
+              <input
+                type="text"
+                required
+                value={forgotIdentifier}
+                onChange={(e) => setForgotIdentifier(e.target.value)}
+                placeholder="Ex : zerrouki.yanis1 ou yanis.eleve@ecole-ai.dz"
+                className="w-full px-4 py-2.5 bg-blue-vlight/60 border border-navy/15 rounded-xl text-xs font-bold text-navy focus:border-turquoise focus:bg-white outline-none"
+              />
+              {forgotMsg && (
+                <div className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+                  <span>{forgotMsg}</span>
+                </div>
+              )}
+              {forgotErr && (
+                <div className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                  {forgotErr}
+                </div>
+              )}
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setForgotOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-navy/60 hover:bg-navy/5 cursor-pointer"
+                >
+                  Fermer
+                </button>
+                <button
+                  type="submit"
+                  disabled={forgotLoading}
+                  className="px-4 py-2 rounded-xl bg-orange hover:bg-orange/90 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {forgotLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Envoyer la demande</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </motion.div>
   );
 }

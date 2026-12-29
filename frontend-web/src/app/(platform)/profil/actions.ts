@@ -9,6 +9,7 @@ export async function updateMyProfileAction(formData: {
   lastName?: string;
   phone?: string;
   email?: string;
+  emergencyContact?: string;
 }) {
   const token = await getAuthToken();
   const profile = await getCurrentUserProfile();
@@ -24,7 +25,8 @@ export async function updateMyProfileAction(formData: {
         firstName: profile.role === "ETUDIANT" ? undefined : formData.firstName?.trim(),
         lastName: profile.role === "ETUDIANT" ? undefined : formData.lastName?.trim(),
         phone: formData.phone?.trim() || undefined,
-        email: formData.email?.trim() || undefined,
+        email: profile.role === "ETUDIANT" ? undefined : formData.email?.trim() || undefined,
+        emergencyContact: formData.emergencyContact?.trim() || undefined,
       }),
     });
     revalidatePath("/profil");

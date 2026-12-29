@@ -12,6 +12,8 @@ export const AUTH_PATTERNS = {
   GET_PROFILE: { cmd: 'auth.get_profile' },
   UPDATE_PROFILE: { cmd: 'auth.update_profile' },
   CHANGE_PASSWORD: { cmd: 'auth.change_password' },
+  REQUEST_PASSWORD_RESET: { cmd: 'auth.request_password_reset' },
+  RESET_PASSWORD_WITH_TOKEN: { cmd: 'auth.reset_password_with_token' },
   ADMIN_RESET_PASSWORD: { cmd: 'auth.admin_reset_password' },
   LIST_USERS: { cmd: 'auth.list_users' },
   GET_PARENT_CHILDREN: { cmd: 'auth.get_parent_children' },

@@ -32,6 +32,16 @@ export class AuthController {
     return this.authService.changePassword(payload);
   }
 
+  @MessagePattern(AUTH_PATTERNS.REQUEST_PASSWORD_RESET)
+  requestPasswordReset(@Payload() payload: { identifier: string }) {
+    return this.authService.requestPasswordReset(payload.identifier);
+  }
+
+  @MessagePattern(AUTH_PATTERNS.RESET_PASSWORD_WITH_TOKEN)
+  resetPasswordWithToken(@Payload() payload: { token: string; newPassword: string }) {
+    return this.authService.resetPasswordWithToken(payload);
+  }
+
   @MessagePattern(AUTH_PATTERNS.ADMIN_RESET_PASSWORD)
   adminResetPassword(@Payload() payload: { userId: string; newPassword: string; actorId?: string }) {
     return this.authService.adminResetPassword(payload);

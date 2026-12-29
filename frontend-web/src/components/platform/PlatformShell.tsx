@@ -9,6 +9,7 @@ import {
   Users,
   GraduationCap,
   Calendar,
+  CalendarCheck,
   FileCheck,
   Award,
   ShieldAlert,
@@ -225,6 +226,8 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
         sectionTitle: "Résultats & Échanges",
         items: [
           { label: "Mes Notes & Progrès", href: "/etudiant/notes", icon: Award },
+          { label: "Mes Présences", href: "/etudiant/presences", icon: CalendarCheck },
+          { label: "Mon État Financier", href: "/etudiant/finances", icon: CreditCard },
           { label: "Cours Partic., RDV & Avis", href: "/demandes", icon: Calendar },
           { label: "Messagerie & Salons", href: "/etudiant/messages", icon: MessageSquare },
         ],
