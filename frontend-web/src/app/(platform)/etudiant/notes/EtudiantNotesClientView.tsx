@@ -20,11 +20,13 @@ import { StudentGradesReport } from "./actions";
 interface EtudiantNotesClientViewProps {
   student: Profile;
   report: StudentGradesReport;
+  evaluationReports?: any[];
 }
 
 export default function EtudiantNotesClientView({
   student,
   report,
+  evaluationReports = [],
 }: EtudiantNotesClientViewProps) {
   const [expandedSubjects, setExpandedSubjects] = useState<Record<string, boolean>>({});
 
@@ -224,6 +226,73 @@ export default function EtudiantNotesClientView({
           </div>
         </div>
       )}
+
+      {/* Bilans pédagogiques & recommandations structurés des enseignants */}
+      <div className="bg-white rounded-3xl p-6 sm:p-7 border border-navy/10 shadow-sm space-y-4">
+        <div>
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-50 text-teal-dark text-[10px] font-black uppercase tracking-wider mb-1.5 border border-teal-200/60">
+            <Sparkles className="w-3.5 h-3.5 text-turquoise" />
+            Suivi Pédagogique
+          </div>
+          <h2 className="text-xl font-black text-navy">
+            Bilans &amp; Recommandations des Enseignants ({evaluationReports.length})
+          </h2>
+        </div>
+
+        {evaluationReports.length === 0 ? (
+          <p className="text-xs text-navy/50 bg-slate-50 border border-dashed border-navy/15 rounded-2xl p-6 text-center">
+            Aucun bilan pédagogique structuré n&apos;a encore été publié par vos enseignants.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {evaluationReports.map((ev: any) => (
+              <div
+                key={ev.id}
+                className="rounded-2xl border border-navy/10 bg-slate-50/70 p-5 space-y-2.5 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full bg-navy text-white text-[10px] font-black">
+                    {ev.period || "Bilan"}
+                  </span>
+                  {ev.score !== null && ev.score !== undefined && (
+                    <span className="font-mono font-black text-emerald-700 text-sm">
+                      {ev.score}/20
+                    </span>
+                  )}
+                </div>
+                <div className="font-bold text-navy/70">
+                  {ev.subject?.name || "Général"}
+                  {ev.teacher
+                    ? ` • ${ev.teacher.firstName || ""} ${ev.teacher.lastName || ""}`.trim()
+                    : ""}
+                </div>
+                <div>
+                  <span className="font-black text-emerald-700 uppercase text-[10px]">
+                    Points forts :
+                  </span>
+                  <p className="text-navy/80 mt-0.5">{ev.strengths}</p>
+                </div>
+                {ev.weaknesses && (
+                  <div>
+                    <span className="font-black text-amber-700 uppercase text-[10px]">
+                      À améliorer :
+                    </span>
+                    <p className="text-navy/80 mt-0.5">{ev.weaknesses}</p>
+                  </div>
+                )}
+                {ev.recommendation && (
+                  <div className="rounded-xl bg-teal-50 border border-teal-200/70 p-2.5">
+                    <span className="font-black text-teal-dark uppercase text-[10px]">
+                      Recommandation :
+                    </span>
+                    <p className="text-navy mt-0.5 font-medium">{ev.recommendation}</p>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

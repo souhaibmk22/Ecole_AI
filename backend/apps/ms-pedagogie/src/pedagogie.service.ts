@@ -1276,6 +1276,105 @@ export class PedagogieService {
     return this.cache ? this.cache.getOrSet(cacheKey, 45, loadFn) : loadFn();
   }
 
+  // ==================== BILANS PÉDAGOGIQUES STRUCTURÉS (LOT 3 ÉLÈVE) ====================
+
+  async listStudentReports(studentId: string) {
+    if (!studentId) return [];
+    const reports = await this.prisma.studentEvaluationReport.findMany({
+      where: { studentId },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (reports.length === 0) return [];
+
+    const teacherIds = Array.from(new Set(reports.map((r) => r.teacherId)));
+    const subjectIds = Array.from(new Set(reports.map((r) => r.subjectId).filter(Boolean) as string[]));
+
+    const [teachers, subjects] = await Promise.all([
+      this.prisma.profile.findMany({
+        where: { id: { in: teacherIds } },
+        select: { id: true, firstName: true, lastName: true, pseudo: true },
+      }),
+      subjectIds.length > 0
+        ? this.prisma.subject.findMany({
+            where: { id: { in: subjectIds } },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const teacherMap = new Map(teachers.map((t) => [t.id, t]));
+    const subjectMap = new Map(subjects.map((s) => [s.id, s]));
+
+    return reports.map((r) => ({
+      ...r,
+      teacher: teacherMap.get(r.teacherId) || null,
+      subject: r.subjectId ? subjectMap.get(r.subjectId) || null : null,
+    }));
+  }
+
+  async createStudentReport(dto: {
+    studentId: string;
+    teacherId: string;
+    subjectId?: string;
+    period?: string;
+    strengths: string;
+    weaknesses?: string;
+    recommendation?: string;
+    score?: number;
+  }) {
+    if (!dto.studentId || !dto.teacherId || !dto.strengths?.trim()) {
+      throw new RpcException({
+        statusCode: 400,
+        message: 'Élève, enseignant et points forts sont obligatoires.',
+      });
+    }
+
+    const created = await this.prisma.studentEvaluationReport.create({
+      data: {
+        studentId: dto.studentId,
+        teacherId: dto.teacherId,
+        subjectId: dto.subjectId || null,
+        period: dto.period?.trim() || 'Trimestre 1',
+        strengths: dto.strengths.trim(),
+        weaknesses: dto.weaknesses?.trim() || null,
+        recommendation: dto.recommendation?.trim() || null,
+        score: dto.score !== undefined && dto.score !== null ? Number(dto.score) : null,
+      },
+    });
+
+    // Notifier l'élève et ses parents liés
+    try {
+      const links = await this.prisma.parentStudent.findMany({
+        where: { studentId: dto.studentId },
+        select: { parentId: true },
+      });
+      if (this.prisma.notification?.createMany) {
+        await this.prisma.notification.createMany({
+          data: [
+            {
+              userId: dto.studentId,
+              type: 'STUDENT_REPORT',
+              title: `Nouveau bilan pédagogique (${created.period})`,
+              message: `Un enseignant a publié votre bilan et vos recommandations de progression.`,
+              linkUrl: '/etudiant/notes',
+            },
+            ...links.map((l) => ({
+              userId: l.parentId,
+              type: 'STUDENT_REPORT',
+              title: `Nouveau bilan pédagogique (${created.period})`,
+              message: `Un enseignant a publié un bilan pédagogique pour votre enfant.`,
+              linkUrl: '/parent/notes',
+            })),
+          ],
+        });
+      }
+    } catch {
+      // Ne bloque jamais la création
+    }
+
+    return created;
+  }
+
   // ===========================================================================
   // 3. MESSAGERIE INTERNE & PROTECTION DES MINEURS (SUPERVISION ADMIN)
   // ===========================================================================

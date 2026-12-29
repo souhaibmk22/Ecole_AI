@@ -18,17 +18,25 @@ export default async function EtudiantDashboard() {
   let pendingAssignmentsCount = 2;
   let upcomingLiveCount = 1;
   let offerSummary: any = null;
+  let recommendedOffers: any[] = [];
 
   if (!user.id.startsWith("d0000000")) {
     try {
-      const [classInfo, sessions, assignmentsRes, rawSubjects, summaryRes] = await Promise.all([
+      const [classInfo, sessions, assignmentsRes, rawSubjects, summaryRes, rawOffers] = await Promise.all([
         getStudentClassInfo(user.id),
         gatewayFetch<any[]>(`/scolarite/sessions?studentId=${encodeURIComponent(user.id)}`, { token, timeoutMs: 2500 }).catch(() => null),
         gatewayFetch<any>(`/pedagogie/assignments?studentId=${encodeURIComponent(user.id)}&page=1&limit=20`, { token, timeoutMs: 2500 }).catch(() => null),
         gatewayFetch<any[]>("/catalogue/subjects", { token, timeoutMs: 2500 }).catch(() => null),
         fetchStudentOfferSummaryAction(user.id).catch(() => null),
+        gatewayFetch<any[]>("/catalogue/offers", { token, timeoutMs: 2500 }).catch(() => []),
       ]);
       offerSummary = summaryRes;
+      if (Array.isArray(rawOffers)) {
+        const studentLevel = (user.user_metadata?.levelCode || "").toUpperCase();
+        recommendedOffers = rawOffers
+          .filter((o: any) => !studentLevel || !o.levelCode || o.levelCode.toUpperCase() === studentLevel)
+          .slice(0, 3);
+      }
 
       if (classInfo.classId && classInfo.className) {
         studentClass = {
@@ -67,6 +75,7 @@ export default async function EtudiantDashboard() {
       pendingAssignmentsCount={pendingAssignmentsCount}
       upcomingLiveCount={upcomingLiveCount}
       offerSummary={offerSummary}
+      recommendedOffers={recommendedOffers}
     />
   );
 }

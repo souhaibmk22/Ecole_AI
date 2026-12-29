@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import StatCard from "@/components/platform/StatCard";
 import ActiveOfferBanner, { StudentOfferSummary } from "@/components/platform/ActiveOfferBanner";
+import { formatDa } from "@/lib/api";
 
 interface EtudiantDashboardClientViewProps {
   studentClass: any;
@@ -26,6 +27,7 @@ interface EtudiantDashboardClientViewProps {
   pendingAssignmentsCount: number;
   upcomingLiveCount: number;
   offerSummary?: StudentOfferSummary | null;
+  recommendedOffers?: any[];
 }
 
 export default function EtudiantDashboardClientView({
@@ -34,6 +36,7 @@ export default function EtudiantDashboardClientView({
   pendingAssignmentsCount,
   upcomingLiveCount,
   offerSummary,
+  recommendedOffers = [],
 }: EtudiantDashboardClientViewProps) {
   const [selectedSubject, setSelectedSubject] = useState<any | null>(null);
 
@@ -131,6 +134,49 @@ export default function EtudiantDashboardClientView({
           />
         </div>
       </div>
+
+      {/* Prochaines unités & événements pour ton niveau */}
+      {recommendedOffers.length > 0 && (
+        <div className="bg-white rounded-3xl p-6 sm:p-7 border border-navy/10 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-black text-navy flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-orange" />
+                Prochaines unités &amp; événements pour ton niveau
+              </h2>
+              <p className="text-xs text-navy/60 mt-0.5">
+                Séances, stages et packs disponibles correspondant à votre parcours.
+              </p>
+            </div>
+            <Link
+              href="/catalogue"
+              className="text-xs font-black text-teal-dark hover:underline inline-flex items-center gap-1"
+            >
+              Tout voir dans le catalogue <ArrowUpRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {recommendedOffers.map((offer: any) => (
+              <Link
+                key={offer.id}
+                href="/catalogue"
+                className="rounded-2xl border border-navy/10 bg-slate-50/70 hover:bg-blue-vlight/50 hover:border-turquoise/40 p-4 transition-all flex flex-col justify-between gap-2"
+              >
+                <div>
+                  <span className="inline-block text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-blue-50 text-sky-900">
+                    {offer.levelCode || "Tous niveaux"} • {offer.offerKind || "Offre"}
+                  </span>
+                  <h3 className="text-sm font-black text-navy mt-2 line-clamp-2">{offer.title}</h3>
+                </div>
+                <div className="flex items-center justify-between pt-2 border-t border-navy/5 text-xs">
+                  <span className="font-black text-orange">{formatDa(offer.priceDa || 0)}</span>
+                  <span className="font-bold text-teal-dark">{offer.sessionsCount || 0} séance(s)</span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Mes Matières & Accès Direct aux Cours et Devoirs */}
       {classSubjects.length > 0 && (

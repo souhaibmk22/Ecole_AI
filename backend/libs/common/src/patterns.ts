@@ -122,6 +122,9 @@ export const PEDAGOGIE_PATTERNS = {
   SUBMIT_ASSIGNMENT: { cmd: 'pedagogie.submit_assignment' },
   GRADE_SUBMISSION: { cmd: 'pedagogie.grade_submission' },
   GET_STUDENT_GRADES: { cmd: 'pedagogie.get_student_grades' },
+  // Bilans pédagogiques structurés (Lot 3 Élève)
+  LIST_STUDENT_REPORTS: { cmd: 'pedagogie.list_student_reports' },
+  CREATE_STUDENT_REPORT: { cmd: 'pedagogie.create_student_report' },
   // Messagerie interne & Protection des mineurs
   LIST_CONVERSATIONS: { cmd: 'pedagogie.list_conversations' },
   LIST_SUPERVISED_CONVERSATIONS: { cmd: 'pedagogie.list_supervised_conversations' },

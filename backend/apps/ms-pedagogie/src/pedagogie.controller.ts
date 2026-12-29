@@ -96,6 +96,16 @@ export class PedagogieController {
     return this.pedagogieService.getStudentGrades(payload.studentId);
   }
 
+  @MessagePattern(PEDAGOGIE_PATTERNS.LIST_STUDENT_REPORTS)
+  listStudentReports(@Payload() payload: { studentId: string }) {
+    return this.pedagogieService.listStudentReports(payload.studentId);
+  }
+
+  @MessagePattern(PEDAGOGIE_PATTERNS.CREATE_STUDENT_REPORT)
+  createStudentReport(@Payload() payload: any) {
+    return this.pedagogieService.createStudentReport(payload);
+  }
+
   // ==================== MESSAGERIE INTERNE & PROTECTION DES MINEURS ====================
 
   @MessagePattern(PEDAGOGIE_PATTERNS.LIST_CONVERSATIONS)

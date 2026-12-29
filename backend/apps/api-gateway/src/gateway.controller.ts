@@ -1010,6 +1010,24 @@ export class GatewayController {
     return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.GET_STUDENT_GRADES, { studentId });
   }
 
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Get('pedagogie/students/:studentId/reports')
+  @ApiOperation({ summary: 'Lister les bilans pédagogiques et recommandations d’un élève' })
+  listStudentReports(@Param('studentId') studentId: string) {
+    return this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.LIST_STUDENT_REPORTS, { studentId });
+  }
+
+  @ApiTags('Pédagogie : Cours, Devoirs & Messagerie (MS-Pedagogie)')
+  @Post('pedagogie/reports')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN', 'PROF')
+  @ApiOperation({ summary: 'Créer un bilan pédagogique structuré pour un élève' })
+  async createStudentReport(@Body() body: any) {
+    const res = await this.sendRpc(this.pedagogieClient, PEDAGOGIE_PATTERNS.CREATE_STUDENT_REPORT, body);
+    this.realtime.emitNotificationRefresh('student_report', { studentId: body?.studentId });
+    return res;
+  }
+
   // ==================== MESSAGERIE INTERNE ====================
 
   @ApiTags('Messagerie Interne (MS-Pedagogie)')

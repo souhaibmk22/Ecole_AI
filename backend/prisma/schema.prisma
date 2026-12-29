@@ -739,3 +739,21 @@ model Appointment {
   @@map("appointments")
 }
 
+model StudentEvaluationReport {
+  id             String   @id @default(uuid())
+  studentId      String   @map("student_id")
+  teacherId      String   @map("teacher_id")
+  subjectId      String?  @map("subject_id")
+  period         String   @default("Trimestre 1")
+  strengths      String
+  weaknesses     String?
+  recommendation String?
+  score          Float?
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@index([studentId, createdAt])
+  @@index([teacherId, createdAt])
+  @@map("student_evaluation_reports")
+}
+
