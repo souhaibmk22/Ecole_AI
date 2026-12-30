@@ -3,30 +3,58 @@
 import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { Loader2, CheckCircle2, ArrowLeft, UserPlus } from "lucide-react";
-import { registerSelfAccountAction } from "./actions";
+import { Loader2, CheckCircle2, ArrowLeft, UserPlus, Mail } from "lucide-react";
+import { gatewayFetch } from "@/lib/api";
 
 export default function RegisterPage() {
+  const [role, setRole] = useState<"ETUDIANT" | "PARENT">("ETUDIANT");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [childFirstName, setChildFirstName] = useState("");
+  const [childLastName, setChildLastName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"ETUDIANT" | "PARENT">("ETUDIANT");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ pseudo: string; email: string } | null>(null);
+  const [submittedRef, setSubmittedRef] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setError(null);
-    const res = await registerSelfAccountAction({ firstName, lastName, email, phone, password, role });
-    setLoading(false);
-    if (res.success) {
-      setCreated({ pseudo: res.pseudo || "", email: res.email || email });
-    } else {
-      setError(res.error || "Erreur lors de l'inscription.");
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError("Veuillez saisir une adresse email valide (ex: nom@gmail.com).");
+      return;
+    }
+
+    if (role === "PARENT" && (!childFirstName.trim() || !childLastName.trim())) {
+      setError("Veuillez renseigner le prénom et le nom de votre enfant.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const enrollmentType = role === "PARENT" ? "PARENT_AND_CHILD" : "STUDENT_ONLY";
+      const res = await gatewayFetch<any>("/public/pre-enrollment", {
+        method: "POST",
+        body: JSON.stringify({
+          enrollmentType,
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          childFirstName: role === "PARENT" ? childFirstName.trim() : undefined,
+          childLastName: role === "PARENT" ? childLastName.trim() : undefined,
+          email: cleanEmail,
+          phone: phone.trim() || undefined,
+          items: [],
+          totalAmountDa: 0,
+        }),
+      });
+      setSubmittedRef(res?.reference || "EN-ATTENTE");
+    } catch (err: any) {
+      setError(err?.message || "Impossible d'envoyer la demande d'inscription.");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -35,33 +63,51 @@ export default function RegisterPage() {
       <div className="w-full max-w-lg bg-white rounded-3xl p-7 sm:p-10 shadow-2xl border border-navy/5 space-y-6">
         <div className="text-center">
           <div className="flex justify-center mb-4">
-            <Image src="/logo.png" alt="École SoutienPlus" width={200} height={70} className="h-12 w-auto object-contain" priority />
+            <Image
+              src="/logo.png"
+              alt="École SoutienPlus"
+              width={200}
+              height={70}
+              className="h-12 w-auto object-contain"
+              priority
+            />
           </div>
-          <h1 className="text-2xl font-black text-navy tracking-tight">Créer un compte</h1>
+          <h1 className="text-2xl font-black text-navy tracking-tight">Demande d&apos;inscription</h1>
           <p className="text-xs text-navy/60 mt-1">
-            Inscription en ligne avec génération automatique de votre pseudo unique
+            Après validation par notre administration, vous recevrez vos identifiants sur votre email personnel.
           </p>
         </div>
 
-        {created ? (
+        {submittedRef ? (
           <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-6 text-center space-y-3">
             <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
-            <h2 className="text-lg font-black text-navy">Compte créé avec succès !</h2>
-            <p className="text-xs text-navy/70">
-              Conservez précieusement votre pseudo de connexion :
+            <h2 className="text-lg font-black text-navy">Demande envoyée avec succès !</h2>
+            <p className="text-xs text-navy/70 leading-relaxed">
+              Référence de dossier :{" "}
+              <span className="font-mono font-black text-teal-dark">{submittedRef}</span>
+              <br />
+              Dès validation par notre administration, vos identifiants de connexion (pseudo + email officiel + mot de passe temporaire) seront envoyés à{" "}
+              <strong className="text-navy">{email.trim().toLowerCase()}</strong>.
             </p>
-            <div className="bg-white rounded-xl py-2.5 px-4 border border-emerald-200 font-mono font-black text-base text-teal-dark">
-              {created.pseudo || created.email}
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-800 bg-white border border-emerald-200 px-3 py-1.5 rounded-xl">
+              <Mail className="w-3.5 h-3.5" />
+              <span>
+                {role === "PARENT"
+                  ? "2 comptes seront créés (Parent + Enfant)"
+                  : "1 compte Élève sera créé"}
+              </span>
             </div>
-            <Link
-              href="/login"
-              className="inline-flex items-center justify-center gap-2 bg-navy hover:bg-navy/90 text-white text-xs font-bold px-6 py-3 rounded-xl transition-all"
-            >
-              Se connecter maintenant
-            </Link>
+            <div className="pt-2">
+              <Link
+                href="/login"
+                className="inline-flex items-center justify-center gap-2 bg-navy hover:bg-navy/90 text-white text-xs font-bold px-6 py-3 rounded-xl transition-all"
+              >
+                Retour à la connexion
+              </Link>
+            </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-3.5">
+          <form onSubmit={handleSubmit} autoComplete="off" className="space-y-3.5">
             {error && (
               <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold">
                 {error}
@@ -73,7 +119,10 @@ export default function RegisterPage() {
                 <button
                   key={r}
                   type="button"
-                  onClick={() => setRole(r)}
+                  onClick={() => {
+                    setRole(r);
+                    setError(null);
+                  }}
                   className={`py-2 rounded-xl text-xs font-black cursor-pointer transition-all ${
                     role === r ? "bg-navy text-white shadow-sm" : "text-navy/60"
                   }`}
@@ -85,36 +134,80 @@ export default function RegisterPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-bold text-navy uppercase mb-1">Prénom</label>
+                <label className="block text-[11px] font-bold text-navy uppercase mb-1">
+                  {role === "PARENT" ? "Prénom du parent" : "Prénom"}
+                </label>
                 <input
                   type="text"
                   required
                   value={firstName}
                   onChange={(e) => setFirstName(e.target.value)}
+                  placeholder="ex: Karim"
                   className="w-full px-3.5 py-2.5 bg-slate-50 focus:bg-white border border-navy/15 rounded-xl text-xs font-bold text-navy outline-none focus:border-turquoise"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-navy uppercase mb-1">Nom</label>
+                <label className="block text-[11px] font-bold text-navy uppercase mb-1">
+                  {role === "PARENT" ? "Nom du parent" : "Nom"}
+                </label>
                 <input
                   type="text"
                   required
                   value={lastName}
                   onChange={(e) => setLastName(e.target.value)}
+                  placeholder="ex: Benali"
                   className="w-full px-3.5 py-2.5 bg-slate-50 focus:bg-white border border-navy/15 rounded-xl text-xs font-bold text-navy outline-none focus:border-turquoise"
                 />
               </div>
             </div>
 
+            {role === "PARENT" && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-2xl bg-sky-50/70 border border-sky-200/70">
+                <div>
+                  <label className="block text-[11px] font-bold text-sky-900 uppercase mb-1">
+                    Prénom de l&apos;enfant
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={childFirstName}
+                    onChange={(e) => setChildFirstName(e.target.value)}
+                    placeholder="ex: Lina"
+                    className="w-full px-3.5 py-2.5 bg-white border border-sky-200 rounded-xl text-xs font-bold text-navy outline-none focus:border-sky-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-sky-900 uppercase mb-1">
+                    Nom de l&apos;enfant
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={childLastName}
+                    onChange={(e) => setChildLastName(e.target.value)}
+                    placeholder="ex: Benali"
+                    className="w-full px-3.5 py-2.5 bg-white border border-sky-200 rounded-xl text-xs font-bold text-navy outline-none focus:border-sky-500"
+                  />
+                </div>
+              </div>
+            )}
+
             <div>
-              <label className="block text-[11px] font-bold text-navy uppercase mb-1">Email</label>
+              <label className="block text-[11px] font-bold text-navy uppercase mb-1">
+                Votre email personnel (réception des identifiants)
+              </label>
               <input
                 type="email"
                 required
+                autoComplete="off"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                placeholder="ex: nom@gmail.com"
                 className="w-full px-3.5 py-2.5 bg-slate-50 focus:bg-white border border-navy/15 rounded-xl text-xs font-bold text-navy outline-none focus:border-turquoise"
               />
+              <p className="text-[11px] text-navy/50 mt-1">
+                Vos identifiants officiels et mot de passe temporaire seront envoyés à cette adresse après validation.
+              </p>
             </div>
 
             <div>
@@ -128,31 +221,22 @@ export default function RegisterPage() {
               />
             </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-navy uppercase mb-1">Mot de passe</label>
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-slate-50 focus:bg-white border border-navy/15 rounded-xl text-xs font-bold text-navy outline-none focus:border-turquoise"
-              />
-            </div>
-
             <button
               type="submit"
               disabled={loading}
               className="w-full py-3 bg-orange hover:bg-orange/90 text-white rounded-xl text-xs font-black flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-50"
             >
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
-              <span>Créer mon compte</span>
+              <span>Envoyer ma demande d&apos;inscription</span>
             </button>
           </form>
         )}
 
         <div className="pt-2 border-t border-navy/5 text-center">
-          <Link href="/login" className="inline-flex items-center gap-1.5 text-xs font-bold text-navy/60 hover:text-navy">
+          <Link
+            href="/login"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-navy/60 hover:text-navy"
+          >
             <ArrowLeft className="w-3.5 h-3.5" /> Retour à la connexion
           </Link>
         </div>

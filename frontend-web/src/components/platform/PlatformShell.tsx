@@ -196,6 +196,7 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
         {
           sectionTitle: "Relation École & Offres",
           items: [
+            { label: "Catalogue des Offres", href: "/parent/catalogue", icon: Tag },
             { label: "Paiements & Offres (DA)", href: "/parent/paiements", icon: CreditCard },
             { label: "Cours Partic., RDV & Avis", href: "/demandes", icon: Calendar },
             { label: "Messagerie Établissement", href: "/parent/messages", icon: MessageSquare },
@@ -224,6 +225,7 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
         items: [
           { label: "Mes Notes & Progrès", href: "/etudiant/notes", icon: Award },
           { label: "Mes Présences", href: "/etudiant/presences", icon: CalendarCheck },
+          { label: "Catalogue des Offres", href: "/etudiant/catalogue", icon: Tag },
           { label: "Mon État Financier", href: "/etudiant/finances", icon: CreditCard },
           { label: "Cours Partic., RDV & Avis", href: "/demandes", icon: Calendar },
           { label: "Messagerie & Salons", href: "/etudiant/messages", icon: MessageSquare },

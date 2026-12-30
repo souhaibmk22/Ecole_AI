@@ -221,7 +221,7 @@ export default function EtudiantDashboardClientView({
               </p>
             </div>
             <Link
-              href="/#catalogue"
+              href="/etudiant/catalogue"
               className="text-xs font-black text-teal-dark hover:underline inline-flex items-center gap-1"
             >
               Tout voir dans le catalogue <ArrowUpRight className="w-3.5 h-3.5" />
@@ -231,7 +231,7 @@ export default function EtudiantDashboardClientView({
             {recommendedOffers.map((offer: any) => (
               <Link
                 key={offer.id}
-                href="/#catalogue"
+                href="/etudiant/catalogue"
                 className="rounded-2xl border border-navy/10 bg-slate-50/70 hover:bg-blue-vlight/50 hover:border-turquoise/40 p-4 transition-all flex flex-col justify-between gap-2"
               >
                 <div>
