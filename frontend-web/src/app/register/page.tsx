@@ -33,6 +33,11 @@ export default function RegisterPage() {
       return;
     }
 
+    if (!phone.trim()) {
+      setError("Veuillez saisir votre numéro de téléphone.");
+      return;
+    }
+
     setLoading(true);
     try {
       const enrollmentType = role === "PARENT" ? "PARENT_AND_CHILD" : "STUDENT_ONLY";
@@ -40,12 +45,12 @@ export default function RegisterPage() {
         method: "POST",
         body: JSON.stringify({
           enrollmentType,
-          firstName: firstName.trim(),
-          lastName: lastName.trim(),
-          childFirstName: role === "PARENT" ? childFirstName.trim() : undefined,
-          childLastName: role === "PARENT" ? childLastName.trim() : undefined,
-          email: cleanEmail,
-          phone: phone.trim() || undefined,
+          studentFirstName: role === "PARENT" ? childFirstName.trim() : firstName.trim(),
+          studentLastName: role === "PARENT" ? childLastName.trim() : lastName.trim(),
+          parentFirstName: role === "PARENT" ? firstName.trim() : undefined,
+          parentLastName: role === "PARENT" ? lastName.trim() : undefined,
+          parentEmail: cleanEmail,
+          parentPhone: phone.trim(),
           items: [],
           totalAmountDa: 0,
         }),
@@ -211,9 +216,10 @@ export default function RegisterPage() {
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-navy uppercase mb-1">Téléphone</label>
+              <label className="block text-[11px] font-bold text-navy uppercase mb-1">Téléphone *</label>
               <input
                 type="tel"
+                required
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="0550 00 00 00"
