@@ -32,10 +32,12 @@ export default async function EtudiantDashboard() {
       ]);
       offerSummary = summaryRes;
       if (Array.isArray(rawOffers)) {
-        const studentLevel = (user.user_metadata?.levelCode || "").toUpperCase();
-        recommendedOffers = rawOffers
-          .filter((o: any) => !studentLevel || !o.levelCode || o.levelCode.toUpperCase() === studentLevel)
-          .slice(0, 3);
+        const levelFromClass = (classInfo.className || "").match(/\b(1AP|2AP|3AP|4AP|5AP|1AM|2AM|3AM|4AM|1AS|2AS|3AS|ADULTE)\b/i)?.[1] || "";
+        const studentLevel = (user.user_metadata?.levelCode || levelFromClass || "").toUpperCase();
+        const filtered = studentLevel
+          ? rawOffers.filter((o: any) => (o.levelCode || "").toUpperCase() === studentLevel)
+          : rawOffers;
+        recommendedOffers = (filtered.length > 0 ? filtered : rawOffers).slice(0, 3);
       }
 
       if (classInfo.classId && classInfo.className) {

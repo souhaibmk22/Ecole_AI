@@ -59,6 +59,7 @@ import {
   fetchStudentAttendanceCursorAction,
   fetchStudentGradesCursorAction,
   toggleUserActiveAction,
+  sendCredentialsEmailAction,
 } from "./actions";
 import { generateSchoolEmail } from "@/lib/schoolEmail";
 import ReplayPlayer from "@/components/platform/ReplayPlayer";
@@ -230,6 +231,9 @@ export default function UsersClientView({
   } | null>(null);
   const [copied, setCopied] = useState(false);
   const [copiedFullMessage, setCopiedFullMessage] = useState(false);
+  const [sharePersonalEmail, setSharePersonalEmail] = useState("");
+  const [shareEmailSending, setShareEmailSending] = useState(false);
+  const [shareEmailStatus, setShareEmailStatus] = useState<{ ok: boolean; msg: string } | null>(null);
 
   // Modale de réinitialisation de mot de passe
   const [resettingUser, setResettingUser] = useState<Profile | null>(null);
@@ -516,25 +520,7 @@ export default function UsersClientView({
       if (a.id === currentUserId) return -1;
       if (b.id === currentUserId) return 1;
 
-      // 2. Dans l'onglet "Tous", afficher les Super Admins & Admins avant les autres utilisateurs
-      if (selectedRoleFilter === "all") {
-        const roleOrder: Record<string, number> = {
-          SUPER_ADMIN: 10,
-          DIRECTION: 10,
-          ADMIN: 9,
-          VIE_SCOLAIRE: 8,
-          PROF: 5,
-          ETUDIANT: 3,
-          PARENT: 2,
-        };
-        const weightA = roleOrder[a.role] || 0;
-        const weightB = roleOrder[b.role] || 0;
-        if (weightA !== weightB) {
-          return weightB - weightA;
-        }
-      }
-
-      // 3. Tri chronologique décroissant pour les comptes de même niveau
+      // 2. Tri chronologique décroissant (les derniers utilisateurs créés apparaissent en premier)
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
 
@@ -581,9 +567,11 @@ export default function UsersClientView({
     }
   };
 
+  const existingEmails = profiles.map((p) => p.email).filter((e): e is string => Boolean(e));
+
   const handleFirstNameChange = (val: string) => {
     const newFirst = val;
-    const generated = isEmailAuto ? generateSchoolEmail(newFirst, formData.lastName) : formData.email;
+    const generated = isEmailAuto ? generateSchoolEmail(newFirst, formData.lastName, existingEmails) : formData.email;
     setFormData((prev) => ({
       ...prev,
       firstName: newFirst,
@@ -593,7 +581,7 @@ export default function UsersClientView({
 
   const handleLastNameChange = (val: string) => {
     const newLast = val;
-    const generated = isEmailAuto ? generateSchoolEmail(formData.firstName, newLast) : formData.email;
+    const generated = isEmailAuto ? generateSchoolEmail(formData.firstName, newLast, existingEmails) : formData.email;
     setFormData((prev) => ({
       ...prev,
       lastName: newLast,
@@ -606,7 +594,7 @@ export default function UsersClientView({
     setCreating(true);
     setCreateError(null);
 
-    const finalEmail = (formData.email?.trim() || generateSchoolEmail(formData.firstName, formData.lastName)).toLowerCase();
+    const finalEmail = (formData.email?.trim() || generateSchoolEmail(formData.firstName, formData.lastName, existingEmails)).toLowerCase();
 
     let res;
     if (formData.role === "PARENT") {
@@ -894,18 +882,16 @@ export default function UsersClientView({
             >
               Parents ({countParents})
             </button>
-            {(callerRole === "SUPER_ADMIN" || callerRole === "DIRECTION") && (
-              <button
-                onClick={() => setSelectedRoleFilter("admins")}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
-                  selectedRoleFilter === "admins"
-                    ? "bg-purple-600 text-white shadow-sm"
-                    : "bg-blue-vlight text-navy/70 hover:bg-navy/5"
-                }`}
-              >
-                Admins ({countSuperAdmins + countAdmins})
-              </button>
-            )}
+            <button
+              onClick={() => setSelectedRoleFilter("admins")}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
+                selectedRoleFilter === "admins"
+                  ? "bg-purple-600 text-white shadow-sm"
+                  : "bg-blue-vlight text-navy/70 hover:bg-navy/5"
+              }`}
+            >
+              Admins ({countSuperAdmins + countAdmins})
+            </button>
           </div>
 
           {/* Search Input */}
@@ -955,19 +941,31 @@ export default function UsersClientView({
                   return (
                     <tr
                       key={p.id}
-                      onClick={() => router.push(`/admin/utilisateurs/${p.id}`)}
-                      className="hover:bg-blue-vlight/40 transition-colors cursor-pointer"
+                      onClick={() => {
+                        if (!isSelf) router.push(`/admin/utilisateurs/${p.id}`);
+                      }}
+                      className={`transition-colors ${
+                        isSelf
+                          ? "bg-amber-50/75 hover:bg-amber-50 border-l-4 border-l-amber-500 cursor-default"
+                          : "hover:bg-blue-vlight/40 cursor-pointer"
+                      }`}
                     >
                       <td className="py-4 px-6">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-turquoise to-teal-dark text-white font-black flex items-center justify-center text-xs shadow-sm shrink-0">
+                          <div
+                            className={`w-10 h-10 rounded-xl font-black flex items-center justify-center text-xs shadow-sm shrink-0 text-white ${
+                              isSelf
+                                ? "bg-gradient-to-br from-amber-500 to-orange"
+                                : "bg-gradient-to-br from-turquoise to-teal-dark"
+                            }`}
+                          >
                             {initials}
                           </div>
                           <div>
                             <div className="font-bold text-navy flex items-center gap-2">
                               {fullName}
                               {isSelf && (
-                                <span className="bg-navy/5 text-navy/60 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                                <span className="bg-amber-500 text-white text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full">
                                   Vous
                                 </span>
                               )}
@@ -1016,14 +1014,20 @@ export default function UsersClientView({
                       </td>
                       <td className="py-4 px-6 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-2">
-                          <button
-                            onClick={() => router.push(`/admin/utilisateurs/${p.id}`)}
-                            title="Ouvrir la fiche complète (profil, mot de passe, présences, notes)"
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-turquoise/10 hover:bg-turquoise/20 text-teal-dark font-bold text-xs transition-colors cursor-pointer border border-turquoise/20"
-                          >
-                            <Eye className="w-3.5 h-3.5 text-teal-dark" />
-                            <span className="hidden sm:inline">Dossier</span>
-                          </button>
+                          {isSelf ? (
+                            <span className="text-[11px] font-bold text-amber-700/80 italic">
+                              Votre compte
+                            </span>
+                          ) : (
+                            <button
+                              onClick={() => router.push(`/admin/utilisateurs/${p.id}`)}
+                              title="Ouvrir la fiche complète (profil, mot de passe, présences, notes)"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-turquoise/10 hover:bg-turquoise/20 text-teal-dark font-bold text-xs transition-colors cursor-pointer border border-turquoise/20"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-teal-dark" />
+                              <span className="hidden sm:inline">Dossier</span>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1196,7 +1200,7 @@ export default function UsersClientView({
                         setIsEmailAuto(true);
                         setFormData((prev) => ({
                           ...prev,
-                          email: generateSchoolEmail(prev.firstName, prev.lastName),
+                          email: generateSchoolEmail(prev.firstName, prev.lastName, existingEmails),
                         }));
                       }}
                       className="text-[10px] font-bold text-orange hover:underline cursor-pointer"
@@ -1209,18 +1213,18 @@ export default function UsersClientView({
                   <input
                     type="email"
                     required
-                    value={formData.email || (isEmailAuto ? generateSchoolEmail(formData.firstName, formData.lastName) : "")}
+                    value={formData.email || (isEmailAuto ? generateSchoolEmail(formData.firstName, formData.lastName, existingEmails) : "")}
                     onChange={(e) => {
                       setIsEmailAuto(false);
                       setFormData({ ...formData, email: e.target.value });
                     }}
-                    placeholder="s.belmaksene@monecoleenlive.fr"
+                    placeholder="s.belmaksene@ecole-ai.dz"
                     className="w-full px-4 py-3 bg-blue-vlight/60 border border-navy/10 rounded-xl text-xs font-mono font-bold text-navy focus:border-turquoise focus:bg-white outline-none"
                   />
                 </div>
                 <p className="text-[11px] text-navy/50">
                   {isEmailAuto
-                    ? "Format officiel automatique : première lettre du prénom + nom + @monecoleenlive.fr"
+                    ? "Format officiel automatique : première lettre du prénom + nom + @ecole-ai.dz"
                     : "Email personnalisé saisi manuellement."}
                 </p>
               </div>
@@ -1378,21 +1382,57 @@ export default function UsersClientView({
         </div>
       )}
 
-      {/* MODALE 2 : Identifiants générés & Partage en 1 Clic (WhatsApp, Email, SMS, Copie) */}
+      {/* MODALE 2 : Identifiants générés & Partage en 1 Clic (WhatsApp, Email Mailtrap, SMS, Copie) */}
       {createdUserResult && (() => {
         const roleName = ROLE_LABEL[createdUserResult.role] || createdUserResult.role;
-        const fullMessage = `Bonjour ${createdUserResult.firstName} ${createdUserResult.lastName},\n\nVoici vos identifiants d'accès à la plateforme Mon École en Live (${roleName}) :\n\n🌐 Lien de connexion : https://monecoleenligne.vercel.app/login\n📧 Identifiant / Email : ${createdUserResult.email}\n🔑 Mot de passe temporaire : ${createdUserResult.tempPassword}\n\n(Veuillez vous connecter pour activer votre compte et personnaliser votre mot de passe).`;
+        const loginUrl =
+          typeof window !== "undefined"
+            ? `${window.location.origin}/login`
+            : "http://localhost:3005/login";
+        const fullMessage = `Bonjour ${createdUserResult.firstName} ${createdUserResult.lastName},\n\nVoici vos identifiants d'accès à la plateforme École SoutienPlus (${roleName}) :\n\nLien de connexion : ${loginUrl}\nIdentifiant / Email : ${createdUserResult.email}\nMot de passe temporaire : ${createdUserResult.tempPassword}\n\nMerci de vous connecter pour activer votre compte et modifier votre mot de passe.\n— École SoutienPlus`;
 
-        const cleanPhone = (createdUserResult.phone || "").replace(/[^0-9+]/g, "").replace(/^0/, "+33");
+        const cleanPhone = (createdUserResult.phone || "").replace(/[^0-9+]/g, "").replace(/^0/, "+213");
         const whatsappPhone = cleanPhone.replace(/[^0-9]/g, "");
         const whatsappUrl = whatsappPhone
           ? `https://wa.me/${whatsappPhone}?text=${encodeURIComponent(fullMessage)}`
           : `https://wa.me/?text=${encodeURIComponent(fullMessage)}`;
 
-        const mailtoUrl = `mailto:${createdUserResult.email}?subject=${encodeURIComponent("Vos identifiants d'accès — Mon École en Live")}&body=${encodeURIComponent(fullMessage)}`;
         const smsUrl = cleanPhone
           ? `sms:${cleanPhone}?body=${encodeURIComponent(fullMessage)}`
           : `sms:?body=${encodeURIComponent(fullMessage)}`;
+
+        const handleSendEmailSmtp = async () => {
+          const target = sharePersonalEmail.trim();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)) {
+            setShareEmailStatus({
+              ok: false,
+              msg: "Veuillez saisir une adresse email personnelle valide (ex: nom@gmail.com).",
+            });
+            return;
+          }
+          setShareEmailSending(true);
+          setShareEmailStatus(null);
+          const res = await sendCredentialsEmailAction({
+            toEmail: target,
+            fullName: `${createdUserResult.firstName} ${createdUserResult.lastName}`.trim(),
+            roleName,
+            loginEmail: createdUserResult.email,
+            tempPassword: createdUserResult.tempPassword,
+            loginUrl,
+          });
+          setShareEmailSending(false);
+          if (res.success) {
+            setShareEmailStatus({
+              ok: true,
+              msg: `Email envoyé avec succès à ${res.toEmail} (Mailtrap SMTP) !`,
+            });
+          } else {
+            setShareEmailStatus({
+              ok: false,
+              msg: res.error || "Échec de l'envoi de l'email.",
+            });
+          }
+        };
 
         return (
           <div className="fixed inset-0 md:left-72 z-50 bg-navy/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 md:p-6 overflow-y-auto animate-in fade-in">
@@ -1473,8 +1513,50 @@ export default function UsersClientView({
                   )}
                 </button>
 
-                {/* 2. Envois directs multi-canaux */}
-                <div className="grid grid-cols-3 gap-2">
+                {/* 2. Envoi direct par Email (Mailtrap SMTP vers email personnel fourni à l'école) */}
+                <div className="p-3 bg-sky-50/70 border border-sky-200/70 rounded-xl text-left space-y-2">
+                  <label className="block text-[10px] font-black uppercase tracking-wider text-sky-900">
+                    Envoyer par Email (adresse personnelle fournie par l&apos;élève / parent)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="email"
+                      value={sharePersonalEmail}
+                      onChange={(e) => {
+                        setSharePersonalEmail(e.target.value);
+                        if (shareEmailStatus) setShareEmailStatus(null);
+                      }}
+                      placeholder="ex: souhaib@gmail.com"
+                      className="flex-1 min-w-0 bg-white border border-sky-200 rounded-xl px-3 py-2 text-xs font-medium text-navy outline-none focus:border-sky-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSendEmailSmtp}
+                      disabled={shareEmailSending}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-bold text-xs shadow-2xs transition-all cursor-pointer shrink-0"
+                    >
+                      {shareEmailSending ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Mail className="w-3.5 h-3.5" />
+                      )}
+                      <span>Envoyer</span>
+                    </button>
+                  </div>
+                  {shareEmailStatus && (
+                    <p
+                      className={`text-[11px] font-semibold ${
+                        shareEmailStatus.ok ? "text-emerald-700" : "text-rose-600"
+                      }`}
+                    >
+                      {shareEmailStatus.ok ? "✓ " : "⚠ "}
+                      {shareEmailStatus.msg}
+                    </p>
+                  )}
+                </div>
+
+                {/* 3. Envois directs WhatsApp / SMS */}
+                <div className="grid grid-cols-2 gap-2">
                   {/* WhatsApp */}
                   <a
                     href={whatsappUrl}
@@ -1485,16 +1567,6 @@ export default function UsersClientView({
                   >
                     <MessageSquare className="w-4 h-4" />
                     <span>WhatsApp</span>
-                  </a>
-
-                  {/* Email */}
-                  <a
-                    href={mailtoUrl}
-                    className="flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs shadow-2xs transition-all cursor-pointer"
-                    title="Envoyer par Email"
-                  >
-                    <Mail className="w-4 h-4" />
-                    <span>Email</span>
                   </a>
 
                   {/* SMS */}
@@ -1514,6 +1586,8 @@ export default function UsersClientView({
                 onClick={() => {
                   setCreatedUserResult(null);
                   setCopiedFullMessage(false);
+                  setSharePersonalEmail("");
+                  setShareEmailStatus(null);
                 }}
                 className="w-full bg-slate-100 hover:bg-slate-200 text-navy font-bold text-xs py-3 rounded-xl transition-colors cursor-pointer"
               >

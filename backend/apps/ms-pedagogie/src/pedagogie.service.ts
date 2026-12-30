@@ -1167,7 +1167,7 @@ export class PedagogieService {
         type: 'grade',
         title: `Devoir corrigé : ${numGrade}/${existing.assignment.maxPoints}`,
         message: `Votre copie pour « ${existing.assignment.title} » a été corrigée.`,
-        linkUrl: '/etudiant/notes',
+        linkUrl: '/etudiant/notes?tab=notes',
       },
       ...parentLinks.map((pl) => ({
         userId: pl.parentId,
@@ -1356,7 +1356,7 @@ export class PedagogieService {
               type: 'STUDENT_REPORT',
               title: `Nouveau bilan pédagogique (${created.period})`,
               message: `Un enseignant a publié votre bilan et vos recommandations de progression.`,
-              linkUrl: '/etudiant/notes',
+              linkUrl: '/etudiant/notes?tab=bilans',
             },
             ...links.map((l) => ({
               userId: l.parentId,

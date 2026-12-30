@@ -38,6 +38,14 @@ export default async function AdminUserDetailPage({
     notFound();
   }
 
+  // Sécurité : un Administrateur ou Vie Scolaire ne peut pas consulter ni modifier le dossier d'un Super Admin / Direction
+  if (
+    (callerRole === "ADMIN" || callerRole === "VIE_SCOLAIRE") &&
+    (targetUser.role === "SUPER_ADMIN" || targetUser.role === "DIRECTION")
+  ) {
+    notFound();
+  }
+
   const canViewFinance =
     callerRole === "ADMIN" || callerRole === "DIRECTION" || callerRole === "SUPER_ADMIN";
 

@@ -108,11 +108,12 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
         {
           sectionTitle: "Vie Scolaire",
           items: [
-            { label: "Présences & Appel", href: "/admin/presences", icon: Award },
-            { label: "Planning & EDT", href: "/admin/planning", icon: Calendar },
-            { label: "Utilisateurs & Liens", href: "/admin/utilisateurs", icon: Users },
-            { label: "RDV & Demandes", href: "/admin/demandes", icon: Calendar },
-            { label: "Messagerie & Mineurs", href: "/admin/messages", icon: MessageSquare },
+            { label: "Tableau de bord", href: "/vie-scolaire", icon: LayoutDashboard },
+            { label: "Présences & Appel", href: "/vie-scolaire/presences", icon: Award },
+            { label: "Planning & EDT", href: "/vie-scolaire/planning", icon: Calendar },
+            { label: "Utilisateurs & Liens", href: "/vie-scolaire/utilisateurs", icon: Users },
+            { label: "RDV & Demandes", href: "/vie-scolaire/demandes", icon: Calendar },
+            { label: "Messagerie & Mineurs", href: "/vie-scolaire/messages", icon: MessageSquare },
           ],
         },
       ];

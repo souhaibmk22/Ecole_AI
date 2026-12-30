@@ -18,12 +18,14 @@ export default function AdminDemandesClientView({
   initialAppointments,
   initialEvaluations,
   initialPublicInquiries = [],
+  hideEvaluations = false,
   token,
 }: {
   initialRequests: any[];
   initialAppointments: any[];
   initialEvaluations: any[];
   initialPublicInquiries?: any[];
+  hideEvaluations?: boolean;
   token?: string | null;
 }) {
   const [tab, setTab] = useState<"cours" | "rdv" | "eval" | "vitrine">("cours");
@@ -32,10 +34,10 @@ export default function AdminDemandesClientView({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const t = new URLSearchParams(window.location.search).get("tab");
-    if (t === "vitrine" || t === "cours" || t === "rdv" || t === "eval") {
+    if (t === "vitrine" || t === "cours" || t === "rdv" || (t === "eval" && !hideEvaluations)) {
       setTab(t);
     }
-  }, []);
+  }, [hideEvaluations]);
   const [requests, setRequests] = useState<any[]>(initialRequests);
   const [appointments, setAppointments] = useState<any[]>(initialAppointments);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -64,7 +66,9 @@ export default function AdminDemandesClientView({
         {[
           { id: "cours", label: `Cours particuliers (${requests.length})`, icon: BookOpen },
           { id: "rdv", label: `Rendez-vous (${appointments.length})`, icon: Calendar },
-          { id: "eval", label: `Évaluations (${initialEvaluations.length} • ★ ${avgRating})`, icon: Star },
+          ...(!hideEvaluations
+            ? [{ id: "eval", label: `Évaluations (${initialEvaluations.length} • ★ ${avgRating})`, icon: Star }]
+            : []),
           { id: "vitrine", label: `Vitrine & Candidatures (${initialPublicInquiries.length})`, icon: Mail },
         ].map((item) => {
           const Icon = item.icon;
@@ -257,7 +261,7 @@ export default function AdminDemandesClientView({
         </div>
       )}
 
-      {tab === "eval" && (
+      {tab === "eval" && !hideEvaluations && (
         <div className="bg-white rounded-3xl p-6 border border-navy/10 shadow-sm space-y-3">
           {initialEvaluations.length === 0 ? (
             <p className="text-xs text-navy/50 py-8 text-center">Aucune évaluation reçue pour le moment.</p>

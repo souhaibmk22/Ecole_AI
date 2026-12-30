@@ -706,3 +706,31 @@ export async function fetchStudentGradesCursorAction(
     hasMore: false,
   };
 }
+
+export async function sendCredentialsEmailAction(payload: {
+  toEmail: string;
+  fullName: string;
+  roleName: string;
+  loginEmail: string;
+  pseudo?: string;
+  tempPassword: string;
+  loginUrl?: string;
+}) {
+  const token = await getAuthToken();
+  try {
+    const res = await gatewayFetch<{ success: boolean; toEmail: string }>(
+      "/auth/send-credentials-email",
+      {
+        method: "POST",
+        token,
+        body: JSON.stringify(payload),
+      }
+    );
+    return { success: true, toEmail: res?.toEmail || payload.toEmail };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || "Impossible d'envoyer l'email via Mailtrap SMTP.",
+    };
+  }
+}

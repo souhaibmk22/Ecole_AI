@@ -33,7 +33,7 @@ export default async function ParentPlanningPage() {
           id: "d0000000-0000-0000-0000-000000000005",
           firstName: "Sophie",
           lastName: "Martin",
-          email: "parent@monecoleenlive.fr",
+          email: "parent@ecole-ai.dz",
         }
       }
       initialMeetings={effectiveMeetings}

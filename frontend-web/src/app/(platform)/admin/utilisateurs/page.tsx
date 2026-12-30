@@ -36,9 +36,9 @@ export default async function UtilisateursPage() {
 
   const baseProfiles = profiles.length > 0 ? profiles : MOCK_PLATFORM_PROFILES;
   const effectiveProfiles =
-    callerRole === "ADMIN" || callerRole === "VIE_SCOLAIRE"
-      ? baseProfiles.filter((p) => ["PROF", "ETUDIANT", "PARENT"].includes(p.role))
-      : baseProfiles;
+    callerRole === "SUPER_ADMIN" || callerRole === "DIRECTION"
+      ? baseProfiles
+      : baseProfiles.filter((p) => p.role !== "SUPER_ADMIN" && p.role !== "DIRECTION");
 
   const classesData = await getAllClassesCached();
   const allClasses = (classesData && classesData.length > 0 ? classesData : MOCK_CLASSES_LIST).map(

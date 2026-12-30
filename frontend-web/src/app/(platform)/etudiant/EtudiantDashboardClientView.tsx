@@ -16,6 +16,9 @@ import {
   ChevronRight,
   User,
   Lightbulb,
+  Lock,
+  ShieldAlert,
+  MessageSquare,
 } from "lucide-react";
 import StatCard from "@/components/platform/StatCard";
 import ActiveOfferBanner, { StudentOfferSummary } from "@/components/platform/ActiveOfferBanner";
@@ -39,6 +42,29 @@ export default function EtudiantDashboardClientView({
   recommendedOffers = [],
 }: EtudiantDashboardClientViewProps) {
   const [selectedSubject, setSelectedSubject] = useState<any | null>(null);
+  const isAccessBlocked = Boolean(offerSummary && offerSummary.accessGranted === false);
+  const blockDetails = (() => {
+    if (!isAccessBlocked || !offerSummary) return null;
+    const status = String(offerSummary.accessStatus || "").toUpperCase();
+    if (status === "VALIDE_NON_AUTORISE") {
+      return {
+        title: "Accès aux cours temporairement bloqué par l'administration",
+        desc: "Votre paiement est bien validé, mais votre accès pédagogique n'est pas autorisé pour le moment. Vous ne pouvez pas consulter les cours, supports ni rejoindre les séances en direct.",
+      };
+    }
+    if (status === "NON_VALIDE_NON_AUTORISE") {
+      return {
+        title: "Inscription non validée & accès bloqué",
+        desc: "Votre dossier n'est pas encore validé (paiement en attente ou dossier incomplet). Vous ne pouvez pas consulter les cours, devoirs ni rejoindre les séances tant que l'administration n'a pas autorisé votre accès.",
+      };
+    }
+    return {
+      title: "Accès aux cours restreint",
+      desc:
+        offerSummary.reason ||
+        "Vous n'avez actuellement aucune formule active autorisée. Vous ne pouvez pas consulter les cours tant que votre inscription n'est pas activée.",
+    };
+  })();
 
   return (
     <div className="space-y-7">
@@ -58,15 +84,61 @@ export default function EtudiantDashboardClientView({
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
-          <Link
-            href="/etudiant/planning"
-            className="bg-orange hover:bg-orange/90 text-white font-black text-xs px-6 py-3.5 rounded-2xl shadow-lg shadow-orange/25 transition-all flex items-center gap-2 cursor-pointer"
-          >
-            <Video className="w-4 h-4" />
-            <span>Rejoindre mes cours</span>
-          </Link>
+          {isAccessBlocked ? (
+            <span className="bg-rose-100 text-rose-800 border border-rose-200 font-black text-xs px-5 py-3.5 rounded-2xl flex items-center gap-2">
+              <Lock className="w-4 h-4" />
+              <span>Accès cours bloqué</span>
+            </span>
+          ) : (
+            <Link
+              href="/etudiant/planning"
+              className="bg-orange hover:bg-orange/90 text-white font-black text-xs px-6 py-3.5 rounded-2xl shadow-lg shadow-orange/25 transition-all flex items-center gap-2 cursor-pointer"
+            >
+              <Video className="w-4 h-4" />
+              <span>Rejoindre mes cours</span>
+            </Link>
+          )}
         </div>
       </div>
+
+      {/* Bandeau d'alerte explicite si l'élève n'est pas autorisé (F02.6) */}
+      {isAccessBlocked && blockDetails && (
+        <div className="bg-rose-50 border-2 border-rose-200 rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-start gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0 border border-rose-200">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <span className="inline-block text-[10px] font-black uppercase tracking-wider bg-rose-600 text-white px-2.5 py-0.5 rounded-full">
+                Accès non autorisé
+              </span>
+              <h2 className="text-base sm:text-lg font-black text-rose-900">
+                {blockDetails.title}
+              </h2>
+              <p className="text-xs sm:text-sm text-rose-800/90 leading-relaxed max-w-3xl">
+                {blockDetails.desc}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              href="/etudiant/messages"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black transition-colors shadow-sm"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>Contacter l&apos;administration</span>
+            </Link>
+            {offerSummary?.canStudentViewFinance !== false && (
+              <Link
+                href="/etudiant/finances"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-black transition-colors"
+              >
+                <span>Voir mon état financier</span>
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Class Enrollment Banner */}
       <div className="bg-gradient-to-r from-[#1a2e3b] via-[#203a4c] to-[#243f52] text-white rounded-3xl p-6 sm:p-7 shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border border-white/10">
@@ -149,7 +221,7 @@ export default function EtudiantDashboardClientView({
               </p>
             </div>
             <Link
-              href="/catalogue"
+              href="/#catalogue"
               className="text-xs font-black text-teal-dark hover:underline inline-flex items-center gap-1"
             >
               Tout voir dans le catalogue <ArrowUpRight className="w-3.5 h-3.5" />
@@ -159,7 +231,7 @@ export default function EtudiantDashboardClientView({
             {recommendedOffers.map((offer: any) => (
               <Link
                 key={offer.id}
-                href="/catalogue"
+                href="/#catalogue"
                 className="rounded-2xl border border-navy/10 bg-slate-50/70 hover:bg-blue-vlight/50 hover:border-turquoise/40 p-4 transition-all flex flex-col justify-between gap-2"
               >
                 <div>

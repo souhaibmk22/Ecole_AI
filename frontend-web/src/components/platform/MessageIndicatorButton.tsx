@@ -17,8 +17,9 @@ export default function MessageIndicatorButton({ role }: MessageIndicatorButtonP
     switch (role) {
       case "PROF":
         return "/prof/messages";
-      case "ADMIN":
       case "VIE_SCOLAIRE":
+        return "/vie-scolaire/messages";
+      case "ADMIN":
       case "DIRECTION":
       case "SUPER_ADMIN":
         return "/admin/messages";

@@ -42,6 +42,22 @@ export class AuthController {
     return this.authService.resetPasswordWithToken(payload);
   }
 
+  @MessagePattern(AUTH_PATTERNS.SEND_CREDENTIALS_EMAIL)
+  sendCredentialsEmail(
+    @Payload()
+    payload: {
+      toEmail: string;
+      fullName: string;
+      roleName: string;
+      loginEmail: string;
+      pseudo?: string;
+      tempPassword: string;
+      loginUrl?: string;
+    },
+  ) {
+    return this.authService.sendCredentialsEmail(payload);
+  }
+
   @MessagePattern(AUTH_PATTERNS.ADMIN_RESET_PASSWORD)
   adminResetPassword(@Payload() payload: { userId: string; newPassword: string; actorId?: string }) {
     return this.authService.adminResetPassword(payload);

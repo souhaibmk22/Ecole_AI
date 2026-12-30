@@ -22,7 +22,7 @@ import { fetchAdminMeetingsAction } from "./planning/actions";
 export default async function AdminDashboard() {
   const profile = await getCurrentUserProfile();
   if (profile?.role === "VIE_SCOLAIRE") {
-    redirect("/admin/presences");
+    redirect("/vie-scolaire");
   }
   const token = await getAuthToken();
   let { profCount, studentCount, classCount } = MOCK_ADMIN_STATS;

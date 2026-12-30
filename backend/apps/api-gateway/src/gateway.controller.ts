@@ -112,6 +112,26 @@ export class GatewayController {
   }
 
   @ApiTags('Auth & Utilisateurs (MS-Auth)')
+  @Post('auth/send-credentials-email')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN', 'VIE_SCOLAIRE')
+  @ApiOperation({ summary: 'Envoyer les identifiants temporaires par email (Mailtrap SMTP) après création manuelle' })
+  sendCredentialsEmail(
+    @Body()
+    body: {
+      toEmail: string;
+      fullName: string;
+      roleName: string;
+      loginEmail: string;
+      pseudo?: string;
+      tempPassword: string;
+      loginUrl?: string;
+    },
+  ) {
+    return this.sendRpc(this.authClient, AUTH_PATTERNS.SEND_CREDENTIALS_EMAIL, body);
+  }
+
+  @ApiTags('Auth & Utilisateurs (MS-Auth)')
   @Get('users')
   @ApiQuery({ name: 'role', required: false })
   @ApiOperation({ summary: 'Lister les profils (filtrable par rôle)' })

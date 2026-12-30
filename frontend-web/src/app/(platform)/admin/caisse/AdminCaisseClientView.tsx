@@ -13,6 +13,7 @@ import {
   CreditCard,
   FileText,
   Loader2,
+  Plus,
   Printer,
   RefreshCw,
   RotateCcw,
@@ -21,6 +22,7 @@ import {
   Sparkles,
   TrendingUp,
   Wallet,
+  X,
 } from "lucide-react";
 import { formatDa, gatewayFetch } from "@/lib/api";
 import StatCard from "@/components/platform/StatCard";
@@ -82,6 +84,74 @@ export default function AdminCaisseClientView({
   const [toast, setToast] = useState<string | null>(null);
   const [payrollRefreshKey, setPayrollRefreshKey] = useState(0);
   const [expandedEnrollmentId, setExpandedEnrollmentId] = useState<string | null>(null);
+
+  // Modale : Associer un élève à une ou plusieurs offres (POST /enrollments)
+  const [showEnrollModal, setShowEnrollModal] = useState(false);
+  const [enrollStudents, setEnrollStudents] = useState<any[]>([]);
+  const [enrollOffers, setEnrollOffers] = useState<any[]>([]);
+  const [enrollDataLoading, setEnrollDataLoading] = useState(false);
+  const [enrollStudentSearch, setEnrollStudentSearch] = useState("");
+  const [selectedEnrollStudentId, setSelectedEnrollStudentId] = useState("");
+  const [selectedEnrollOfferIds, setSelectedEnrollOfferIds] = useState<string[]>([]);
+  const [selectedEnrollPaymentMode, setSelectedEnrollPaymentMode] = useState<
+    "COMPTANT" | "MENSUEL" | "TRANCHES_3"
+  >("COMPTANT");
+  const [creatingEnrollment, setCreatingEnrollment] = useState(false);
+  const [enrollError, setEnrollError] = useState<string | null>(null);
+
+  const openEnrollModal = async () => {
+    setShowEnrollModal(true);
+    setEnrollError(null);
+    setSelectedEnrollStudentId("");
+    setSelectedEnrollOfferIds([]);
+    setEnrollStudentSearch("");
+    setSelectedEnrollPaymentMode("COMPTANT");
+    if (enrollStudents.length === 0 || enrollOffers.length === 0) {
+      setEnrollDataLoading(true);
+      try {
+        const [stRes, ofRes] = await Promise.all([
+          gatewayFetch<any[]>("/users?role=ETUDIANT", { token }).catch(() => []),
+          gatewayFetch<any[]>("/catalogue/offers", { token }).catch(() => []),
+        ]);
+        setEnrollStudents(Array.isArray(stRes) ? stRes : []);
+        setEnrollOffers(Array.isArray(ofRes) ? ofRes.filter((o) => o.status !== "ARCHIVE") : []);
+      } finally {
+        setEnrollDataLoading(false);
+      }
+    }
+  };
+
+  const handleCreateManualEnrollment = async () => {
+    if (!selectedEnrollStudentId) {
+      setEnrollError("Veuillez sélectionner un élève.");
+      return;
+    }
+    if (selectedEnrollOfferIds.length === 0) {
+      setEnrollError("Veuillez sélectionner au moins une offre.");
+      return;
+    }
+    setCreatingEnrollment(true);
+    setEnrollError(null);
+    try {
+      const created = await gatewayFetch<any>("/enrollments", {
+        method: "POST",
+        token,
+        body: JSON.stringify({
+          studentId: selectedEnrollStudentId,
+          offerIds: selectedEnrollOfferIds,
+          paymentMode: selectedEnrollPaymentMode,
+        }),
+      });
+      setShowEnrollModal(false);
+      await refreshAll();
+      if (created?.id) setExpandedEnrollmentId(created.id);
+      showToast(`Dossier ${created?.reference || ""} créé ! Vous pouvez maintenant encaisser et autoriser l'accès.`);
+    } catch (err: any) {
+      setEnrollError(err?.message || "Impossible de créer l'inscription.");
+    } finally {
+      setCreatingEnrollment(false);
+    }
+  };
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -340,6 +410,16 @@ export default function AdminCaisseClientView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+          {tab === "guichet" && (
+            <button
+              type="button"
+              onClick={openEnrollModal}
+              className="inline-flex items-center gap-2 rounded-2xl bg-navy hover:bg-navy/90 px-4 py-3 text-xs font-black text-white cursor-pointer shadow-sm"
+            >
+              <Plus className="w-4 h-4 text-turquoise" />
+              <span>Inscrire à une offre</span>
+            </button>
+          )}
           {tab !== "teacher-payroll" && (
             <button
               type="button"
@@ -554,11 +634,46 @@ export default function AdminCaisseClientView({
               {filteredEnrollments.map((enr) => {
                 const stBadge = STATUS_OPTIONS.find((s) => s.value === enr.accessStatus);
                 const isExpanded = expandedEnrollmentId === enr.id;
+                const startDate = enr.createdAt ? new Date(enr.createdAt) : null;
+                const paymentDates = (enr.payments || [])
+                  .map((p: any) => (p.dueDate ? new Date(p.dueDate).getTime() : 0))
+                  .filter((t: number) => t > 0);
+                let endDate: Date | null =
+                  paymentDates.length > 0 ? new Date(Math.max(...paymentDates)) : null;
+                if (startDate && (!endDate || Math.abs(endDate.getTime() - startDate.getTime()) < 86400000)) {
+                  const durationDays = (enr.items || []).reduce((max: number, it: any) => {
+                    const pt = String(it?.offer?.periodType || it?.offer?.title || "").toUpperCase();
+                    if (pt.includes("ANNU") || pt.includes("ANNÉE") || pt.includes("INITIALE")) return Math.max(max, 365);
+                    if (pt.includes("SEMEST")) return Math.max(max, 180);
+                    if (pt.includes("TRIMEST")) return Math.max(max, 90);
+                    if (pt.includes("MENSU") || pt.includes("MOIS")) return Math.max(max, 30);
+                    if (pt.includes("HEBDO") || pt.includes("STAGE") || pt.includes("SEMAINE")) return Math.max(max, 7);
+                    return max;
+                  }, 30);
+                  endDate = new Date(startDate.getTime() + durationDays * 86400000);
+                }
+                const nowMs = Date.now();
+                const overduePayments = (enr.payments || []).filter(
+                  (p: any) =>
+                    p.status !== "PAYE" &&
+                    (p.status === "EN_RETARD" || (p.dueDate && new Date(p.dueDate).getTime() < nowMs))
+                );
+                const overdueAmount = overduePayments.reduce(
+                  (sum: number, p: any) => sum + Number(p.amountDa || 0),
+                  0
+                );
+                const maxDaysLate = overduePayments.reduce((max: number, p: any) => {
+                  const dueMs = p.dueDate ? new Date(p.dueDate).getTime() : nowMs;
+                  const days = Math.max(1, Math.floor((nowMs - dueMs) / 86400000));
+                  return Math.max(max, days);
+                }, 0);
                 return (
                   <div
                     key={enr.id}
                     data-testid={`admin-enrollment-${enr.reference}`}
-                    className="bg-white rounded-3xl p-5 border border-navy/10 shadow-sm space-y-4"
+                    className={`bg-white rounded-3xl p-5 border shadow-sm space-y-4 ${
+                      overduePayments.length > 0 ? "border-rose-200" : "border-navy/10"
+                    }`}
                   >
                     <div className={`flex flex-col xl:flex-row xl:items-center justify-between gap-4 ${isExpanded ? "pb-4 border-b border-navy/10" : ""}`}>
                       <div className="space-y-1">
@@ -575,11 +690,22 @@ export default function AdminCaisseClientView({
                           <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${stBadge?.badge || ""}`}>
                             {stBadge?.label}
                           </span>
+                          {overduePayments.length > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 text-rose-700 border border-rose-200 px-2.5 py-0.5 text-[10px] font-black">
+                              <AlertTriangle className="w-3 h-3" />
+                              Retard : {overduePayments.length} tranche(s) • {formatDa(overdueAmount)} ({maxDaysLate} j)
+                            </span>
+                          )}
                         </div>
                         <div className="flex flex-wrap items-center gap-3 text-xs text-navy/70">
                           <span>
                             Offre : <strong>{(enr.items || []).map((i: any) => i.offer?.title).join(" + ")}</strong>
                           </span>
+                          {startDate && endDate && (
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 text-navy/80 px-2 py-0.5 font-bold">
+                              Début : {startDate.toLocaleDateString("fr-DZ")} → Fin : {endDate.toLocaleDateString("fr-DZ")}
+                            </span>
+                          )}
                           <span className="inline-flex items-center gap-1 rounded-lg bg-teal-50 text-teal-800 px-2 py-0.5 font-bold">
                             <CalendarCheck className="w-3.5 h-3.5" />
                             {enr.sessionsRemaining ?? 0} / {enr.sessionsTotal ?? 0} séance(s)
@@ -733,13 +859,21 @@ export default function AdminCaisseClientView({
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                       {(enr.payments || []).map((p: any) => {
                         const isPaid = p.status === "PAYE";
+                        const dueDateObj = p.dueDate ? new Date(p.dueDate) : null;
+                        const isOverdue =
+                          !isPaid &&
+                          (p.status === "EN_RETARD" || (dueDateObj !== null && dueDateObj.getTime() < nowMs));
+                        const daysLate =
+                          isOverdue && dueDateObj
+                            ? Math.max(1, Math.floor((nowMs - dueDateObj.getTime()) / 86400000))
+                            : 0;
                         return (
                           <div
                             key={p.id}
                             className={`rounded-2xl border p-3.5 text-xs flex flex-col justify-between gap-2.5 ${
                               isPaid
                                 ? "bg-emerald-50/50 border-emerald-200"
-                                : p.status === "EN_RETARD"
+                                : isOverdue
                                 ? "bg-rose-50/50 border-rose-200"
                                 : "bg-[#f4f7f9] border-navy/10"
                             }`}
@@ -750,8 +884,13 @@ export default function AdminCaisseClientView({
                                 <span className="text-orange">{formatDa(p.amountDa)}</span>
                               </div>
                               <div className="text-[11px] text-navy/60 mt-0.5">
-                                Échéance : {new Date(p.dueDate).toLocaleDateString("fr-DZ")}
+                                Échéance : {dueDateObj ? dueDateObj.toLocaleDateString("fr-DZ") : "—"}
                               </div>
+                              {isOverdue && (
+                                <div className="text-[10px] font-black text-rose-700 mt-0.5">
+                                  En retard de {daysLate} jour(s)
+                                </div>
+                              )}
                               {p.receiptNumber && (
                                 <div className="font-mono text-[10px] text-emerald-800 mt-0.5">
                                   Quittance {p.receiptNumber}
@@ -1006,6 +1145,180 @@ export default function AdminCaisseClientView({
       ))}
 
       <ReceiptPrintModal enrollmentId={receiptId} token={token} onClose={() => setReceiptId(null)} />
+
+      {/* Modale d'inscription manuelle élève → offre(s) */}
+      {showEnrollModal && (
+        <div className="fixed inset-0 z-50 bg-navy/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-2xl w-full shadow-2xl border border-navy/10 space-y-5 my-auto">
+            <div className="flex items-start justify-between gap-4 border-b border-navy/10 pb-4">
+              <div>
+                <h2 className="text-xl font-black text-navy">Inscrire un élève à une offre</h2>
+                <p className="text-xs text-navy/60 mt-0.5">
+                  Associez un élève existant à une ou plusieurs offres (DA), puis validez son paiement et son accès F02.6.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEnrollModal(false)}
+                className="p-2 rounded-xl hover:bg-slate-100 text-navy/60 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {enrollDataLoading ? (
+              <div className="py-10 flex items-center justify-center gap-2 text-sm text-navy/60 font-bold">
+                <Loader2 className="w-4 h-4 animate-spin text-turquoise" />
+                <span>Chargement des élèves et offres…</span>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {enrollError && (
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-bold text-rose-700">
+                    {enrollError}
+                  </div>
+                )}
+
+                {/* 1. Élève */}
+                <div className="space-y-2">
+                  <label className="block text-[11px] font-black uppercase tracking-wider text-navy/70">
+                    1. Rechercher &amp; sélectionner l&apos;élève
+                  </label>
+                  <input
+                    type="text"
+                    value={enrollStudentSearch}
+                    onChange={(e) => setEnrollStudentSearch(e.target.value)}
+                    placeholder="Taper un nom, prénom, pseudo ou email..."
+                    className="w-full rounded-xl border border-navy/15 bg-slate-50 px-3.5 py-2.5 text-xs font-medium text-navy outline-none focus:border-turquoise focus:bg-white"
+                  />
+                  <div className="max-h-40 overflow-y-auto rounded-xl border border-navy/10 divide-y divide-navy/5">
+                    {enrollStudents
+                      .filter((st) => {
+                        const q = enrollStudentSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return `${st.firstName} ${st.lastName} ${st.pseudo || ""} ${st.email || ""}`
+                          .toLowerCase()
+                          .includes(q);
+                      })
+                      .slice(0, 15)
+                      .map((st) => {
+                        const active = selectedEnrollStudentId === st.id;
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => setSelectedEnrollStudentId(st.id)}
+                            className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
+                              active ? "bg-teal-50 text-navy font-black" : "hover:bg-slate-50 text-navy/80"
+                            }`}
+                          >
+                            <span>
+                              {st.firstName} {st.lastName}{" "}
+                              <span className="font-mono text-[11px] text-navy/50">
+                                @{st.pseudo} {st.levelCode ? `• ${st.levelCode}` : ""}
+                              </span>
+                            </span>
+                            {active && <Check className="w-4 h-4 text-teal-dark shrink-0" />}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+
+                {/* 2. Offres */}
+                <div className="space-y-2">
+                  <label className="block text-[11px] font-black uppercase tracking-wider text-navy/70">
+                    2. Sélectionner une ou plusieurs offres ({selectedEnrollOfferIds.length})
+                  </label>
+                  <div className="max-h-48 overflow-y-auto rounded-xl border border-navy/10 divide-y divide-navy/5">
+                    {enrollOffers.map((of) => {
+                      const checked = selectedEnrollOfferIds.includes(of.id);
+                      return (
+                        <label
+                          key={of.id}
+                          className={`flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs cursor-pointer transition-colors ${
+                            checked ? "bg-blue-vlight/70" : "hover:bg-slate-50"
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setSelectedEnrollOfferIds((prev) =>
+                                  checked ? prev.filter((id) => id !== of.id) : [...prev, of.id]
+                                )
+                              }
+                              className="rounded border-navy/25 text-navy"
+                            />
+                            <span className="min-w-0">
+                              <span className="font-bold text-navy block truncate">{of.title}</span>
+                              <span className="text-[10px] text-navy/50 font-mono">
+                                {of.code} {of.levelCode ? `• ${of.levelCode}` : ""}
+                              </span>
+                            </span>
+                          </span>
+                          <span className="font-black text-orange shrink-0">
+                            {formatDa(of.priceDa || 0)}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 3. Mode de paiement */}
+                <div className="space-y-2">
+                  <label className="block text-[11px] font-black uppercase tracking-wider text-navy/70">
+                    3. Mode de paiement
+                  </label>
+                  <select
+                    value={selectedEnrollPaymentMode}
+                    onChange={(e) => setSelectedEnrollPaymentMode(e.target.value as any)}
+                    className="w-full rounded-xl border border-navy/15 bg-slate-50 px-3.5 py-2.5 text-xs font-bold text-navy outline-none focus:border-turquoise"
+                  >
+                    <option value="COMPTANT">Comptant (1 tranche)</option>
+                    <option value="TRANCHES_3">3 Tranches</option>
+                    <option value="MENSUEL">Mensuel</option>
+                  </select>
+                </div>
+
+                {/* Total */}
+                <div className="flex items-center justify-between pt-3 border-t border-navy/10">
+                  <div className="text-xs text-navy/70 font-bold">
+                    Total estimé :{" "}
+                    <span className="text-base font-black text-orange">
+                      {formatDa(
+                        enrollOffers
+                          .filter((o) => selectedEnrollOfferIds.includes(o.id))
+                          .reduce((sum, o) => sum + Number(o.priceDa || 0), 0)
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowEnrollModal(false)}
+                      className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-navy cursor-pointer"
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      type="button"
+                      disabled={creatingEnrollment}
+                      onClick={handleCreateManualEnrollment}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-navy hover:bg-navy/90 disabled:opacity-60 text-xs font-black text-white cursor-pointer"
+                    >
+                      {creatingEnrollment && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>Créer le dossier</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -60,10 +60,11 @@ export default function MobileBottomNav({ role }: MobileBottomNavProps) {
   const getNavItems = () => {
     if (role === "VIE_SCOLAIRE") {
       return [
-        { label: "Présences", href: "/admin/presences", icon: Award },
-        { label: "Planning", href: "/admin/planning", icon: Calendar },
-        { label: "Membres", href: "/admin/utilisateurs", icon: Users },
-        { label: "Messages", href: "/admin/messages", icon: MessageSquare, isChat: true },
+        { label: "Accueil", href: "/vie-scolaire", icon: LayoutDashboard },
+        { label: "Présences", href: "/vie-scolaire/presences", icon: Award },
+        { label: "Planning", href: "/vie-scolaire/planning", icon: Calendar },
+        { label: "Membres", href: "/vie-scolaire/utilisateurs", icon: Users },
+        { label: "Messages", href: "/vie-scolaire/messages", icon: MessageSquare, isChat: true },
       ];
     }
     if (isAdminOrDirectionRole(role)) {

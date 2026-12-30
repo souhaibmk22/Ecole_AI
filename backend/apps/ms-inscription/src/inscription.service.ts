@@ -823,7 +823,7 @@ export class InscriptionService implements OnModuleInit, OnModuleDestroy {
         : Promise.resolve(null),
       this.prisma.attendance?.count
         ? this.prisma.attendance.count({
-            where: { studentId },
+            where: { studentId, status: { in: ['PRESENT', 'RETARD'] } },
           })
         : Promise.resolve(0),
     ]);

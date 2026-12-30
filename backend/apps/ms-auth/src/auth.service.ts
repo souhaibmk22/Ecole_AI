@@ -754,4 +754,77 @@ export class AuthService {
 
     return { success: true, userId: existing.id, pseudo: existing.pseudo };
   }
+
+  async sendCredentialsEmail(dto: {
+    toEmail: string;
+    fullName: string;
+    roleName: string;
+    loginEmail: string;
+    pseudo?: string;
+    tempPassword: string;
+    loginUrl?: string;
+  }) {
+    const toEmail = (dto.toEmail || '').trim().toLowerCase();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(toEmail)) {
+      throw new RpcException({
+        statusCode: 400,
+        message: 'Adresse email de réception invalide (ex: nom@gmail.com).',
+      });
+    }
+
+    const smtpHost = process.env.SMTP_HOST;
+    const smtpUser = process.env.SMTP_USER;
+    const smtpPass = process.env.SMTP_PASS;
+    if (!smtpHost || !smtpUser || !smtpPass) {
+      throw new RpcException({
+        statusCode: 500,
+        message: 'Configuration SMTP (Mailtrap) manquante sur le serveur.',
+      });
+    }
+
+    const frontendBase = (dto.loginUrl || process.env.FRONTEND_URL || 'http://localhost:3005').replace(/\/$/, '');
+    const loginLink = frontendBase.endsWith('/login') ? frontendBase : `${frontendBase}/login`;
+    const pseudoLine = dto.pseudo ? `\nPseudo de connexion : ${dto.pseudo}` : '';
+    const pseudoHtml = dto.pseudo
+      ? `<p style="margin:6px 0;color:#334155;font-size:14px;"><strong>Pseudo :</strong> <code>${dto.pseudo}</code></p>`
+      : '';
+
+    const transporter = nodemailer.createTransport({
+      host: smtpHost,
+      port: Number(process.env.SMTP_PORT || 587),
+      secure: Number(process.env.SMTP_PORT || 587) === 465,
+      auth: { user: smtpUser, pass: smtpPass },
+    });
+
+    await transporter.sendMail({
+      from: process.env.SMTP_FROM || `"École SoutienPlus" <${smtpUser}>`,
+      to: toEmail,
+      subject: 'Vos identifiants de connexion — École SoutienPlus',
+      text:
+        `Bonjour ${dto.fullName},\n\n` +
+        `Votre compte École SoutienPlus (${dto.roleName}) a été créé.\n\n` +
+        `Lien de connexion : ${loginLink}\n` +
+        `Identifiant / Email : ${dto.loginEmail}` +
+        `${pseudoLine}\n` +
+        `Mot de passe temporaire : ${dto.tempPassword}\n\n` +
+        `Merci de vous connecter et de modifier votre mot de passe dès votre première connexion.\n\n` +
+        `— L'équipe École SoutienPlus`,
+      html:
+        `<div style="font-family:Arial,sans-serif;max-width:540px;margin:0 auto;padding:24px;border:1px solid #e5e7eb;border-radius:16px;">` +
+        `<h2 style="color:#0f2b3c;margin:0 0 12px;">Bienvenue sur École SoutienPlus</h2>` +
+        `<p style="color:#334155;font-size:14px;">Bonjour <strong>${dto.fullName}</strong>,</p>` +
+        `<p style="color:#334155;font-size:14px;">Votre compte <strong>${dto.roleName}</strong> a été créé par notre administration.</p>` +
+        `<div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:12px;padding:16px;margin:18px 0;">` +
+        `<p style="margin:6px 0;color:#334155;font-size:14px;"><strong>Identifiant / Email :</strong> <code>${dto.loginEmail}</code></p>` +
+        `${pseudoHtml}` +
+        `<p style="margin:6px 0;color:#334155;font-size:14px;"><strong>Mot de passe temporaire :</strong> <code>${dto.tempPassword}</code></p>` +
+        `</div>` +
+        `<p style="margin:20px 0;"><a href="${loginLink}" style="background:#0d9488;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:bold;display:inline-block;">Se connecter à mon espace</a></p>` +
+        `<p style="color:#64748b;font-size:12px;">Merci de modifier votre mot de passe dès votre première connexion.</p>` +
+        `</div>`,
+    });
+
+    return { success: true, toEmail };
+  }
 }
