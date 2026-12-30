@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, OnModuleInit, OnModuleDestroy, Optional } from '@nestjs/common';
 import { RpcException } from '@nestjs/microservices';
 import * as nodemailer from 'nodemailer';
 import {
@@ -19,11 +19,25 @@ import {
 } from '@prisma/client';
 
 @Injectable()
-export class InscriptionService {
+export class InscriptionService implements OnModuleInit, OnModuleDestroy {
+  private overdueTimer?: ReturnType<typeof setInterval>;
+
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly cache?: RedisCacheService,
   ) { }
+
+  onModuleInit() {
+    if (process.env.NODE_ENV === 'test') return;
+    // Vérification automatique des échéances & rappels toutes les heures
+    this.overdueTimer = setInterval(() => {
+      void this.checkOverduePayments('SYSTEM_CRON').catch(() => {});
+    }, 60 * 60 * 1000);
+  }
+
+  onModuleDestroy() {
+    if (this.overdueTimer) clearInterval(this.overdueTimer);
+  }
 
   /**
    * Étape 1 (L8) : Inscription pédagogique (Validation du panier d'offres en DA)
@@ -619,6 +633,43 @@ export class InscriptionService {
   }
 
   /**
+   * Validation / Autorisation F02.6 PAR UNITÉ (EnrollmentItem) au sein d'un même panier
+   */
+  async updateItemAccessStatus(dto: {
+    enrollmentId: string;
+    itemId: string;
+    accessStatus: AccessStatus;
+    adminId?: string;
+  }) {
+    const item = await this.prisma.enrollmentItem.findUnique({
+      where: { id: dto.itemId },
+      include: { enrollment: true, offer: { select: { title: true } } },
+    });
+    if (!item || item.enrollmentId !== dto.enrollmentId) {
+      throw new RpcException({ statusCode: 404, message: 'Unité introuvable dans cette inscription.' });
+    }
+    const updated = await this.prisma.enrollmentItem.update({
+      where: { id: dto.itemId },
+      data: { accessStatus: dto.accessStatus },
+      include: { offer: { select: { id: true, title: true, code: true } } },
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: dto.adminId || null,
+        action: 'ENROLLMENT_ITEM_ACCESS_UPDATED',
+        targetResource: `${item.enrollment.reference}:${item.offer?.title || item.offerId}`,
+        details: {
+          itemId: item.id,
+          offerTitle: item.offer?.title,
+          accessStatus: dto.accessStatus,
+        },
+      },
+    });
+    await this.cache?.invalidatePrefix('finances:');
+    return updated;
+  }
+
+  /**
    * Basculer manuellement le statut d'une échéance (Admin : marquer comme PAYÉ / EN ATTENTE / EN RETARD)
    */
   async updatePaymentStatus(dto: {
@@ -742,7 +793,15 @@ export class InscriptionService {
       this.prisma.enrollment.findMany({
         where: { studentId },
         include: {
-          items: { include: { offer: true } },
+          items: {
+            include: {
+              offer: {
+                include: {
+                  offerSubjects: { select: { subjectId: true } },
+                },
+              },
+            },
+          },
           payments: { orderBy: { installmentNum: 'asc' } },
           documents: { orderBy: { uploadedAt: 'desc' } },
           classGroup: { select: { id: true, name: true, levelCode: true } },
@@ -782,6 +841,7 @@ export class InscriptionService {
         totalAmountDa: 0,
         paidDa: 0,
         remainingDa: 0,
+        authorizedSubjectIds: [] as string[],
         enrollments: [],
       };
     }
@@ -802,6 +862,20 @@ export class InscriptionService {
       0,
     );
     const sessionsRemaining = Math.max(0, sessionsTotal - attendedSessionsCount);
+
+    // Matières réellement autorisées (par unité EnrollmentItem.accessStatus)
+    const authorizedSubjectSet = new Set<string>();
+    for (const enr of enrollments) {
+      for (const item of enr.items || []) {
+        const itemGranted = isAccessGranted(item.accessStatus);
+        if (itemGranted) {
+          for (const os of item.offer?.offerSubjects || []) {
+            if (os.subjectId) authorizedSubjectSet.add(os.subjectId);
+          }
+        }
+      }
+    }
+    const authorizedSubjectIds = Array.from(authorizedSubjectSet);
 
     const totalAmountDa = enrollments.reduce((acc, e) => acc + (e.totalAmountDa || 0), 0);
     const paidDa = enrollments.reduce(
@@ -834,6 +908,7 @@ export class InscriptionService {
       totalAmountDa,
       paidDa,
       remainingDa,
+      authorizedSubjectIds,
       enrollments,
     };
   }

@@ -62,6 +62,11 @@ export class InscriptionController {
     return this.inscriptionService.updateAccessStatus(payload);
   }
 
+  @MessagePattern(INSCRIPTION_PATTERNS.UPDATE_ITEM_ACCESS_STATUS)
+  updateItemAccessStatus(@Payload() payload: any) {
+    return this.inscriptionService.updateItemAccessStatus(payload);
+  }
+
   @MessagePattern(INSCRIPTION_PATTERNS.UPDATE_DISCOUNT)
   updateDiscount(@Payload() payload: any) {
     return this.inscriptionService.updateDiscount(payload);

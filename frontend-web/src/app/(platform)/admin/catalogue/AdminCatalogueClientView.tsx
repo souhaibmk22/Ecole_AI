@@ -515,7 +515,16 @@ export default function AdminCatalogueClientView({
                 <label className="font-bold text-navy block mb-1">Niveau</label>
                 <select
                   value={levelCode}
-                  onChange={(e) => setLevelCode(e.target.value)}
+                  onChange={(e) => {
+                    const nextLevel = e.target.value;
+                    setLevelCode(nextLevel);
+                    setSubjectIds((prev) =>
+                      prev.filter((id) => {
+                        const sub = subjects.find((s) => s.id === id);
+                        return sub && sub.levelCode === nextLevel;
+                      })
+                    );
+                  }}
                   className="w-full rounded-xl border border-navy/15 px-2.5 py-2 font-bold bg-white"
                 >
                   {levels.map((l) => (
@@ -643,30 +652,42 @@ export default function AdminCatalogueClientView({
               </div>
             </div>
 
-            {subjects.length > 0 && (
-              <div>
-                <label className="font-bold text-navy block mb-1.5">Matières incluses</label>
-                <div className="flex flex-wrap gap-1.5">
-                  {subjects.map((sub) => {
-                    const checked = subjectIds.includes(sub.id);
-                    return (
-                      <button
-                        key={sub.id}
-                        type="button"
-                        onClick={() => toggleSubject(sub.id)}
-                        className={`rounded-xl px-3 py-1.5 font-bold border cursor-pointer ${
-                          checked
-                            ? "bg-navy text-white border-navy"
-                            : "bg-[#f4f7f9] text-navy border-navy/10 hover:bg-slate-200"
-                        }`}
-                      >
-                        {sub.name} ({sub.levelCode})
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            <div>
+              <label className="font-bold text-navy block mb-1.5">
+                Matières incluses pour le niveau {levelCode}
+              </label>
+              {(() => {
+                const levelSubjects = subjects.filter((sub) => sub.levelCode === levelCode);
+                if (levelSubjects.length === 0) {
+                  return (
+                    <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                      Aucune matière n&apos;est encore créée pour le niveau <strong>{levelCode}</strong>. Créez-la d&apos;abord dans <strong>Classes, Matières &amp; Salles</strong>.
+                    </div>
+                  );
+                }
+                return (
+                  <div className="flex flex-wrap gap-1.5">
+                    {levelSubjects.map((sub) => {
+                      const checked = subjectIds.includes(sub.id);
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => toggleSubject(sub.id)}
+                          className={`rounded-xl px-3 py-1.5 font-bold border cursor-pointer ${
+                            checked
+                              ? "bg-navy text-white border-navy"
+                              : "bg-[#f4f7f9] text-navy border-navy/10 hover:bg-slate-200"
+                          }`}
+                        >
+                          {checked ? "✓ " : ""}{sub.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
 
             <label className="inline-flex items-center gap-2 font-bold text-navy cursor-pointer">
               <input

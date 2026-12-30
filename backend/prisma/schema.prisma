@@ -370,11 +370,12 @@ model Enrollment {
 }
 
 model EnrollmentItem {
-  id           String @id @default(uuid())
-  enrollmentId String @map("enrollment_id")
-  offerId      String @map("offer_id")
-  unitPriceDa  Int    @map("unit_price_da")
-  quantity     Int    @default(1)
+  id           String       @id @default(uuid())
+  enrollmentId String       @map("enrollment_id")
+  offerId      String       @map("offer_id")
+  unitPriceDa  Int          @map("unit_price_da")
+  quantity     Int          @default(1)
+  accessStatus AccessStatus @default(NON_VALIDE_NON_AUTORISE) @map("access_status")
 
   enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
   offer      Offer      @relation(fields: [offerId], references: [id])

@@ -57,6 +57,9 @@ export default function ClassesClientView({
   token,
 }: ClassesClientViewProps) {
   const [topSection, setTopSection] = useState<"classes" | "rooms">("classes");
+  const [candidateSearch, setCandidateSearch] = useState("");
+  const [enrolledSearch, setEnrolledSearch] = useState("");
+  const [offerFilter, setOfferFilter] = useState("ALL");
   const [classes, setClasses] = useState<ClassItem[]>(initialClasses);
   const [subjects, setSubjects] = useState<SubjectItem[]>(initialSubjects);
   const [enrollments, setEnrollments] = useState<EnrollmentItem[]>(initialEnrollments);
@@ -72,7 +75,7 @@ export default function ClassesClientView({
   const [newClassName, setNewClassName] = useState("Cycle Découverte — Groupe A");
   const [newClassLevel, setNewClassLevel] = useState("10-11 ans");
   const [newClassCycle, setNewClassCycle] = useState("Cycle Découverte");
-  const [populate19, setPopulate19] = useState(true);
+  const [populate19, setPopulate19] = useState(false);
 
   // Modale modification classe
   const [editingClass, setEditingClass] = useState<ClassItem | null>(null);
@@ -579,20 +582,6 @@ export default function ClassesClientView({
                     </div>
 
                     <div className="flex items-center gap-2">
-                      {/* Bouton rapide si la classe a moins de 19 matières */}
-                      {classSubjects.length < 19 && (
-                        <button
-                          onClick={handlePopulateMissing19}
-                          disabled={populatingMissing}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-orange/10 hover:bg-orange/20 text-orange text-xs font-bold transition-all cursor-pointer border border-orange/20 disabled:opacity-50"
-                        >
-                          <Sparkles className="w-3.5 h-3.5" />
-                          <span>
-                            {populatingMissing ? "Ajout..." : "⚡ Compléter avec les 19 Matières"}
-                          </span>
-                        </button>
-                      )}
-
                       <button
                         onClick={handleOpenSubjectModal}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-vlight hover:bg-turquoise/10 text-xs font-bold text-navy hover:text-teal-dark transition-colors cursor-pointer"
@@ -733,63 +722,125 @@ export default function ClassesClientView({
                 </div>
               )}
 
-              {/* TAB 2: INSCRIPTION DES ÉLÈVES (MAX 10) */}
-              {activeTab === "students" && (
+              {/* TAB 2: INSCRIPTION DES ÉLÈVES + FILTRE PAR OFFRE / RECHERCHE */}
+              {activeTab === "students" && (() => {
+                // Recherche rapide parmi 2000+ élèves (limite à 10 résultats affichés)
+                const candQ = candidateSearch.trim().toLowerCase();
+                const matchingCandidates = candQ
+                  ? candidates
+                      .filter((s) =>
+                        `${s.firstName || ""} ${s.lastName || ""} ${s.email || ""} ${s.pseudo || ""}`
+                          .toLowerCase()
+                          .includes(candQ)
+                      )
+                      .slice(0, 10)
+                  : candidates.slice(0, 10);
+
+                // Offres distinctes présentes dans cette classe (avec compteur d'élèves)
+                const offerCountMap = new Map<string, { id: string; title: string; count: number }>();
+                for (const enr of classEnrollments) {
+                  for (const off of ((enr as any).offers || [])) {
+                    const prev = offerCountMap.get(off.id) || { id: off.id, title: off.title, count: 0 };
+                    prev.count += 1;
+                    offerCountMap.set(off.id, prev);
+                  }
+                }
+                const classOffers = Array.from(offerCountMap.values());
+                const noOfferCount = classEnrollments.filter(
+                  (enr) => !((enr as any).offers || []).length
+                ).length;
+
+                const filteredClassEnrollments = classEnrollments.filter((enr) => {
+                  const offs: any[] = (enr as any).offers || [];
+                  if (offerFilter === "NO_OFFER" && offs.length > 0) return false;
+                  if (
+                    offerFilter !== "ALL" &&
+                    offerFilter !== "NO_OFFER" &&
+                    !offs.some((o) => o.id === offerFilter)
+                  ) {
+                    return false;
+                  }
+                  if (enrolledSearch.trim()) {
+                    const q = enrolledSearch.trim().toLowerCase();
+                    const s = enr.student;
+                    const hay = `${s?.firstName || ""} ${s?.lastName || ""} ${s?.email || ""} ${s?.pseudo || ""}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                  }
+                  return true;
+                });
+
+                const selectedCandidateObj = candidates.find((c) => c.id === selectedStudentToEnroll);
+
+                return (
                 <div className="space-y-6">
-                  {/* Enroll Form */}
-                  <div className="bg-blue-vlight/60 p-5 rounded-3xl border border-navy/5 flex flex-col sm:flex-row items-center justify-between gap-4">
-                    <div>
-                      <h3 className="text-sm font-bold text-navy">Inscrire un élève</h3>
-                      <p className="text-xs text-navy/50">
-                        {classEnrollments.length} élève(s) inscrit(s) sur 10 places max.
-                      </p>
+                  {/* Formulaire d'inscription avec recherche instantanée (supporte 2000+ élèves) */}
+                  <div className="bg-blue-vlight/60 p-5 rounded-3xl border border-navy/5 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-navy">Inscrire un élève par nom / pseudo</h3>
+                        <p className="text-xs text-navy/50">
+                          {classEnrollments.length} élève(s) dans le groupe (capacité gérée par salle &amp; matière).
+                        </p>
+                      </div>
+                      {selectedCandidateObj && (
+                        <span className="text-[11px] font-black px-3 py-1 rounded-full bg-teal-50 text-teal-dark border border-teal-200">
+                          Sélectionné : {selectedCandidateObj.firstName} {selectedCandidateObj.lastName}
+                        </span>
+                      )}
                     </div>
 
-                    <div className="flex items-center gap-2 w-full sm:w-auto">
-                      <select
-                        value={selectedStudentToEnroll}
-                        onChange={(e) => setSelectedStudentToEnroll(e.target.value)}
-                        disabled={classEnrollments.length >= 10 || candidates.length === 0}
-                        className="bg-white border border-navy/10 rounded-xl px-3 py-2 text-xs font-medium text-navy focus:border-turquoise outline-none w-full sm:w-72 cursor-pointer disabled:opacity-50"
-                      >
-                        <option value="">
-                          {candidates.length === 0
-                            ? "Tous les élèves sont déjà dans cette classe"
-                            : "Sélectionner un élève à inscrire..."}
-                        </option>
-
-                        {unassignedStudents.length > 0 && (
-                          <optgroup label="🟢 Élèves disponibles (Sans classe)">
-                            {unassignedStudents.map((s) => (
-                              <option key={s.id} value={s.id}>
-                                {s.firstName} {s.lastName} ({s.email || "élève"})
-                              </option>
-                            ))}
-                          </optgroup>
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <div className="relative flex-1">
+                        <input
+                          type="text"
+                          value={candidateSearch}
+                          onChange={(e) => {
+                            setCandidateSearch(e.target.value);
+                            setSelectedStudentToEnroll("");
+                          }}
+                          placeholder="Tapez un nom, prénom, pseudo ou email..."
+                          className="w-full bg-white border border-navy/15 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-navy focus:border-turquoise outline-none"
+                        />
+                        {candidateSearch.trim() && !selectedStudentToEnroll && (
+                          <div className="absolute z-30 mt-1 w-full bg-white border border-navy/15 rounded-2xl shadow-xl max-h-60 overflow-y-auto divide-y divide-navy/5">
+                            {matchingCandidates.length === 0 ? (
+                              <div className="p-3 text-xs text-navy/50 text-center">Aucun élève trouvé.</div>
+                            ) : (
+                              matchingCandidates.map((s) => {
+                                const curCls = studentClassMap[s.id]?.className;
+                                return (
+                                  <button
+                                    key={s.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedStudentToEnroll(s.id);
+                                      setCandidateSearch(`${s.firstName} ${s.lastName}`);
+                                    }}
+                                    className="w-full text-left px-3.5 py-2.5 hover:bg-blue-vlight/60 flex items-center justify-between gap-2 text-xs cursor-pointer"
+                                  >
+                                    <div>
+                                      <div className="font-bold text-navy">
+                                        {s.firstName} {s.lastName}
+                                      </div>
+                                      <div className="text-[10px] text-navy/50">
+                                        {s.email || s.pseudo || "élève"}
+                                      </div>
+                                    </div>
+                                    <span className="text-[10px] font-bold text-teal-dark shrink-0">
+                                      {curCls ? `Transférer (${curCls})` : "Disponible"}
+                                    </span>
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
                         )}
-
-                        {assignedOtherStudents.length > 0 && (
-                          <optgroup label="🔄 Élèves déjà inscrits ailleurs (Transfert de classe)">
-                            {assignedOtherStudents.map((s) => {
-                              const currentClass = studentClassMap[s.id]?.className || "Autre classe";
-                              return (
-                                <option key={s.id} value={s.id}>
-                                  {s.firstName} {s.lastName} — (Inscrit dans {currentClass} ➔ Transférer)
-                                </option>
-                              );
-                            })}
-                          </optgroup>
-                        )}
-                      </select>
+                      </div>
 
                       <button
                         onClick={handleEnrollStudent}
-                        disabled={
-                          !selectedStudentToEnroll ||
-                          classEnrollments.length >= 10 ||
-                          enrolling
-                        }
-                        className="bg-orange hover:bg-orange/90 text-white font-bold text-xs px-4 py-2 rounded-xl shadow-md shadow-orange/20 transition-all disabled:opacity-50 cursor-pointer shrink-0"
+                        disabled={!selectedStudentToEnroll || enrolling}
+                        className="bg-orange hover:bg-orange/90 text-white font-bold text-xs px-5 py-2.5 rounded-xl shadow-md shadow-orange/20 transition-all disabled:opacity-50 cursor-pointer shrink-0"
                       >
                         {enrolling
                           ? "En cours..."
@@ -800,19 +851,45 @@ export default function ClassesClientView({
                     </div>
                   </div>
 
-                  {/* List of Enrolled Students */}
+                  {/* Filtres sur les élèves inscrits : par Offre/Matière + recherche nom */}
                   <div className="space-y-3">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-navy/50 px-1">
-                      Élèves inscrits dans le groupe ({classEnrollments.length}/10)
-                    </h4>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-navy/50 px-1">
+                        Élèves inscrits ({filteredClassEnrollments.length} / {classEnrollments.length})
+                      </h4>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={offerFilter}
+                          onChange={(e) => setOfferFilter(e.target.value)}
+                          className="bg-white border border-navy/15 rounded-xl px-3 py-1.5 text-xs font-bold text-navy cursor-pointer"
+                        >
+                          <option value="ALL">Toutes les offres ({classEnrollments.length})</option>
+                          {classOffers.map((o) => (
+                            <option key={o.id} value={o.id}>
+                              {o.title} ({o.count})
+                            </option>
+                          ))}
+                          {noOfferCount > 0 && (
+                            <option value="NO_OFFER">Sans offre ({noOfferCount})</option>
+                          )}
+                        </select>
+                        <input
+                          type="text"
+                          value={enrolledSearch}
+                          onChange={(e) => setEnrolledSearch(e.target.value)}
+                          placeholder="Filtrer par nom..."
+                          className="bg-white border border-navy/15 rounded-xl px-3 py-1.5 text-xs text-navy outline-none focus:border-turquoise w-44"
+                        />
+                      </div>
+                    </div>
 
-                    {classEnrollments.length === 0 ? (
+                    {filteredClassEnrollments.length === 0 ? (
                       <div className="bg-white rounded-2xl p-8 text-center border border-navy/5 text-xs text-navy/40">
-                        Aucun élève inscrit dans cette classe pour le moment.
+                        Aucun élève ne correspond à ce filtre dans cette classe.
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {classEnrollments.map((enr) => {
+                        {filteredClassEnrollments.map((enr) => {
                           const student = enr.student;
                           const name = student
                             ? `${student.firstName || ""} ${student.lastName || ""}`.trim() || student.email
@@ -821,21 +898,43 @@ export default function ClassesClientView({
                             student?.firstName && student?.lastName
                               ? `${student.firstName[0]}${student.lastName[0]}`.toUpperCase()
                               : "EL";
+                          const studentOffers: any[] = (enr as any).offers || [];
 
                           return (
                             <div
                               key={enr.studentId}
-                              className="bg-white p-3.5 rounded-2xl border border-navy/5 shadow-sm flex items-center justify-between"
+                              className="bg-white p-3.5 rounded-2xl border border-navy/5 shadow-sm flex items-start justify-between gap-2"
                             >
-                              <div className="flex items-center gap-3">
-                                <div className="w-8 h-8 rounded-xl bg-blue-vlight text-navy font-bold flex items-center justify-center text-xs">
+                              <div className="flex items-start gap-3 min-w-0">
+                                <div className="w-8 h-8 rounded-xl bg-blue-vlight text-navy font-bold flex items-center justify-center text-xs shrink-0">
                                   {initials}
                                 </div>
-                                <div>
-                                  <div className="text-xs font-bold text-navy">{name}</div>
-                                  <div className="text-[10px] text-navy/50">
+                                <div className="min-w-0 space-y-1">
+                                  <div className="text-xs font-bold text-navy truncate">{name}</div>
+                                  <div className="text-[10px] text-navy/50 truncate">
                                     {student?.email || "Inscrit"}
                                   </div>
+                                  {studentOffers.length > 0 && (
+                                    <div className="flex flex-wrap gap-1 pt-0.5">
+                                      {studentOffers.map((off) => {
+                                        const ok =
+                                          off.accessStatus === "VALIDE_AUTORISE" ||
+                                          off.accessStatus === "NON_VALIDE_AUTORISE";
+                                        return (
+                                          <span
+                                            key={off.id}
+                                            className={`text-[9px] font-black px-1.5 py-0.5 rounded-full border ${
+                                              ok
+                                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                                : "bg-slate-100 text-navy/60 border-navy/10"
+                                            }`}
+                                          >
+                                            {ok ? "✅" : "🔒"} {off.title}
+                                          </span>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
                                 </div>
                               </div>
 
@@ -853,7 +952,8 @@ export default function ClassesClientView({
                     )}
                   </div>
                 </div>
-              )}
+                );
+              })()}
             </div>
           )}
         </div>
@@ -918,25 +1018,6 @@ export default function ClassesClientView({
                     className="w-full px-4 py-3 bg-blue-vlight/60 border border-navy/10 rounded-xl text-sm font-medium text-navy focus:border-turquoise focus:bg-white outline-none"
                   />
                 </div>
-              </div>
-
-              {/* Case 19 matières automatiques */}
-              <div className="bg-teal-50 border border-turquoise/30 rounded-2xl p-4 flex items-start gap-3">
-                <input
-                  type="checkbox"
-                  id="pop19"
-                  checked={populate19}
-                  onChange={(e) => setPopulate19(e.target.checked)}
-                  className="mt-1 w-4 h-4 rounded text-turquoise focus:ring-turquoise accent-turquoise cursor-pointer"
-                />
-                <label htmlFor="pop19" className="text-xs text-navy cursor-pointer">
-                  <span className="font-bold text-teal-dark block">
-                    Pré-remplir les 19 Matières Officielles en 1 clic
-                  </span>
-                  <span className="text-[11px] text-navy/60 mt-0.5 block">
-                    8 matières du Socle Commun (Français, Maths, etc.) + 11 spécialités optionnelles.
-                  </span>
-                </label>
               </div>
 
               <div className="pt-4 flex items-center justify-end gap-3 border-t border-navy/5">

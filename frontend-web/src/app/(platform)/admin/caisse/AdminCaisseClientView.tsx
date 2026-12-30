@@ -74,12 +74,14 @@ export default function AdminCaisseClientView({
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [parentFilter, setParentFilter] = useState<string>("ALL");
   const [paymentMethod, setPaymentMethod] = useState<string>("ESPECES_GUICHET");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [receiptId, setReceiptId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [payrollRefreshKey, setPayrollRefreshKey] = useState(0);
+  const [expandedEnrollmentId, setExpandedEnrollmentId] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -169,6 +171,25 @@ export default function AdminCaisseClientView({
     }
   };
 
+  const handleItemAccessStatusChange = async (
+    enrollmentId: string,
+    itemId: string,
+    accessStatus: AccessStatus
+  ) => {
+    setBusyId(`item-${itemId}`);
+    try {
+      await gatewayFetch(`/enrollments/${enrollmentId}/items/${itemId}/access-status`, {
+        method: "PATCH",
+        token,
+        body: JSON.stringify({ accessStatus, adminId }),
+      });
+      showToast("Statut d'accès de l'unité mis à jour !");
+      await refreshAll();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleAccessStatusChange = async (enrollmentId: string, accessStatus: AccessStatus) => {
     setBusyId(enrollmentId);
     try {
@@ -211,17 +232,74 @@ export default function AdminCaisseClientView({
     }
   };
 
+  const parentOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const e of enrollments) {
+      if (e.parent?.id) {
+        map.set(
+          e.parent.id,
+          `${e.parent.firstName || ""} ${e.parent.lastName || ""}`.trim() || e.parent.pseudo || "Parent"
+        );
+      }
+    }
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [enrollments]);
+
+  const independentCount = useMemo(
+    () => enrollments.filter((e) => !e.parent?.id).length,
+    [enrollments]
+  );
+
   const filteredEnrollments = useMemo(() => {
     const q = search.trim().toLowerCase();
     return enrollments.filter((e) => {
       if (statusFilter !== "ALL" && e.accessStatus !== statusFilter) return false;
+      if (parentFilter === "PARENTS_ONLY" && !e.parent?.id) return false;
+      if (parentFilter === "STUDENTS_ONLY" && Boolean(e.parent?.id)) return false;
+      if (
+        parentFilter !== "ALL" &&
+        parentFilter !== "PARENTS_ONLY" &&
+        parentFilter !== "STUDENTS_ONLY" &&
+        e.parent?.id !== parentFilter
+      ) {
+        return false;
+      }
       if (q) {
-        const hay = `${e.reference} ${e.student?.firstName || ""} ${e.student?.lastName || ""} ${e.student?.pseudo || ""} ${(e.items || []).map((i: any) => i.offer?.title).join(" ")}`.toLowerCase();
+        const hay = `${e.reference} ${e.student?.firstName || ""} ${e.student?.lastName || ""} ${e.student?.pseudo || ""} ${e.parent?.firstName || ""} ${e.parent?.lastName || ""} ${(e.items || []).map((i: any) => i.offer?.title).join(" ")}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [enrollments, search, statusFilter]);
+  }, [enrollments, search, statusFilter, parentFilter]);
+
+  const selectedParentSummary = useMemo(() => {
+    if (parentFilter === "ALL") return null;
+    const rows =
+      parentFilter === "PARENTS_ONLY"
+        ? enrollments.filter((e) => Boolean(e.parent?.id))
+        : parentFilter === "STUDENTS_ONLY"
+        ? enrollments.filter((e) => !e.parent?.id)
+        : enrollments.filter((e) => e.parent?.id === parentFilter);
+    const grossDa = rows.reduce((s, e) => s + (e.totalAmountDa || 0), 0);
+    const discountDa = rows.reduce((s, e) => s + (e.discountAmountDa || 0), 0);
+    const netDa = Math.max(0, grossDa - discountDa);
+    const paidDa = rows.reduce((s, e) => s + (e.paidDa || 0), 0);
+    const label =
+      parentFilter === "PARENTS_ONLY"
+        ? "Tous les parents (avec enfants)"
+        : parentFilter === "STUDENTS_ONLY"
+        ? "Élèves indépendants (sans parent)"
+        : parentOptions.find((p) => p.id === parentFilter)?.name || "Parent";
+    return {
+      count: rows.length,
+      name: label,
+      grossDa,
+      discountDa,
+      netDa,
+      paidDa,
+      remainingDa: Math.max(0, netDa - paidDa),
+    };
+  }, [parentFilter, enrollments, parentOptions]);
 
   const totalCollected = summary?.totalCollectedDa ?? enrollments
     .flatMap((e) => e.payments || [])
@@ -396,6 +474,25 @@ export default function AdminCaisseClientView({
               ))}
             </select>
 
+            <select
+              value={parentFilter}
+              onChange={(e) => setParentFilter(e.target.value)}
+              className="rounded-xl bg-[#f4f7f9] border border-navy/10 px-3 py-2.5 text-xs font-bold text-navy cursor-pointer"
+            >
+              <option value="ALL">Tous les payeurs ({enrollments.length})</option>
+              <option value="PARENTS_ONLY">👨‍👧 Tous les parents ({enrollments.length - independentCount})</option>
+              <option value="STUDENTS_ONLY">🎓 Élèves indépendants ({independentCount})</option>
+              {parentOptions.length > 0 && (
+                <optgroup label="Parents enregistrés">
+                  {parentOptions.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      Parent : {p.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+
             <div className="flex items-center gap-2 text-xs">
               <span className="font-bold text-navy/60">Mode encaissement :</span>
               <select
@@ -412,6 +509,42 @@ export default function AdminCaisseClientView({
             </div>
           </div>
 
+          {selectedParentSummary && (
+            <div className="bg-gradient-to-r from-navy to-[#1e3547] text-white rounded-3xl p-5 shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <div className="text-[10px] font-black uppercase tracking-wider text-turquoise">
+                  Bilan Financier — Famille / Parent
+                </div>
+                <div className="text-lg font-black">{selectedParentSummary.name}</div>
+                <div className="text-xs text-white/70">
+                  {selectedParentSummary.count} inscription(s) rattachée(s)
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center text-xs">
+                <div className="bg-white/10 rounded-2xl px-3.5 py-2">
+                  <div className="text-[10px] text-white/60 uppercase font-bold">Brut</div>
+                  <div className="font-black">{formatDa(selectedParentSummary.grossDa)}</div>
+                </div>
+                <div className="bg-white/10 rounded-2xl px-3.5 py-2">
+                  <div className="text-[10px] text-emerald-300 uppercase font-bold">Remises</div>
+                  <div className="font-black text-emerald-300">−{formatDa(selectedParentSummary.discountDa)}</div>
+                </div>
+                <div className="bg-white/10 rounded-2xl px-3.5 py-2">
+                  <div className="text-[10px] text-white/60 uppercase font-bold">Net</div>
+                  <div className="font-black">{formatDa(selectedParentSummary.netDa)}</div>
+                </div>
+                <div className="bg-white/10 rounded-2xl px-3.5 py-2">
+                  <div className="text-[10px] text-turquoise uppercase font-bold">Payé</div>
+                  <div className="font-black text-turquoise">{formatDa(selectedParentSummary.paidDa)}</div>
+                </div>
+                <div className="bg-white/10 rounded-2xl px-3.5 py-2">
+                  <div className="text-[10px] text-amber-300 uppercase font-bold">Reste</div>
+                  <div className="font-black text-amber-300">{formatDa(selectedParentSummary.remainingDa)}</div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {filteredEnrollments.length === 0 ? (
             <div className="bg-white rounded-3xl p-12 text-center border border-navy/10 text-navy/50 text-sm">
               Aucun dossier d&apos;inscription trouvé.
@@ -420,13 +553,14 @@ export default function AdminCaisseClientView({
             <div className="space-y-4">
               {filteredEnrollments.map((enr) => {
                 const stBadge = STATUS_OPTIONS.find((s) => s.value === enr.accessStatus);
+                const isExpanded = expandedEnrollmentId === enr.id;
                 return (
                   <div
                     key={enr.id}
                     data-testid={`admin-enrollment-${enr.reference}`}
-                    className="bg-white rounded-3xl p-6 border border-navy/10 shadow-sm space-y-4"
+                    className="bg-white rounded-3xl p-5 border border-navy/10 shadow-sm space-y-4"
                   >
-                    <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-4 border-b border-navy/10">
+                    <div className={`flex flex-col xl:flex-row xl:items-center justify-between gap-4 ${isExpanded ? "pb-4 border-b border-navy/10" : ""}`}>
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono text-sm font-black text-orange">
@@ -448,7 +582,7 @@ export default function AdminCaisseClientView({
                           </span>
                           <span className="inline-flex items-center gap-1 rounded-lg bg-teal-50 text-teal-800 px-2 py-0.5 font-bold">
                             <CalendarCheck className="w-3.5 h-3.5" />
-                            {enr.sessionsRemaining ?? 0} / {enr.sessionsTotal ?? 0} séance(s) restante(s)
+                            {enr.sessionsRemaining ?? 0} / {enr.sessionsTotal ?? 0} séance(s)
                           </span>
                           <span className="font-black text-navy">
                             Total : {formatDa(enr.totalAmountDa)}
@@ -468,8 +602,51 @@ export default function AdminCaisseClientView({
                             <span className="text-emerald-700">{formatDa(enr.paidDa || 0)}</span>)
                           </span>
                         </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setReceiptId(enr.id)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#f4f7f9] hover:bg-slate-200 border border-navy/10 px-3 py-2 text-xs font-bold text-navy cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5 text-orange" />
+                          <span>PDF</span>
+                        </button>
+                        <select
+                          aria-label="Statut d'accès F02.6"
+                          disabled={busyId === enr.id}
+                          value={enr.accessStatus}
+                          onChange={(e) =>
+                            handleAccessStatusChange(enr.id, e.target.value as AccessStatus)
+                          }
+                          className="rounded-xl border border-navy/15 bg-white px-3 py-2 text-xs font-black text-navy cursor-pointer"
+                        >
+                          {STATUS_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => setExpandedEnrollmentId(isExpanded ? null : enr.id)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black cursor-pointer transition-colors ${
+                            isExpanded
+                              ? "bg-navy text-white"
+                              : "bg-blue-vlight hover:bg-slate-200 text-navy border border-navy/10"
+                          }`}
+                        >
+                          <span>{isExpanded ? "Masquer" : "Voir plus"}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {isExpanded && (
+                    <div className="space-y-4">
                         {/* Saisie rapide d'une réduction / remise en DA */}
-                        <div className="flex flex-wrap items-center gap-2 pt-1.5">
+                        <div className="flex flex-wrap items-center gap-2 bg-slate-50/70 rounded-2xl p-3 border border-navy/10">
+                          <span className="text-[10px] font-black uppercase text-navy/50 mr-1">Remise :</span>
                           <input
                             type="number"
                             min={0}
@@ -515,36 +692,44 @@ export default function AdminCaisseClientView({
                             {busyId === `disc-${enr.id}` ? "..." : "Appliquer remise"}
                           </button>
                         </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setReceiptId(enr.id)}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#f4f7f9] hover:bg-slate-200 border border-navy/10 px-3.5 py-2 text-xs font-bold text-navy cursor-pointer"
-                        >
-                          <Printer className="w-3.5 h-3.5 text-orange" />
-                          <span>Facture PDF</span>
-                        </button>
-                        <select
-                          aria-label="Statut d'accès F02.6"
-                          disabled={busyId === enr.id}
-                          value={enr.accessStatus}
-                          onChange={(e) =>
-                            handleAccessStatusChange(enr.id, e.target.value as AccessStatus)
-                          }
-                          className="rounded-xl border border-navy/15 bg-white px-3 py-2 text-xs font-black text-navy cursor-pointer"
-                        >
-                          {STATUS_OPTIONS.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
 
                     {/* Tranches avec bascule Payé / Non payé */}
+                    {(enr.items || []).length > 0 && (
+                      <div className="bg-slate-50/80 border border-navy/10 rounded-2xl p-3 space-y-2">
+                        <div className="text-[10px] font-black uppercase tracking-wider text-navy/50">
+                          Validation par unité (F02.6)
+                        </div>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {(enr.items || []).map((it: any) => (
+                            <div
+                              key={it.id}
+                              className="bg-white rounded-xl border border-navy/10 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-bold text-navy truncate">{it.offer?.title || "Unité"}</div>
+                                <div className="text-[10px] text-navy/50">{formatDa(it.unitPriceDa || 0)}</div>
+                              </div>
+                              <select
+                                aria-label="Statut d'accès unité"
+                                disabled={busyId === `item-${it.id}`}
+                                value={it.accessStatus || enr.accessStatus}
+                                onChange={(e) =>
+                                  handleItemAccessStatusChange(enr.id, it.id, e.target.value as AccessStatus)
+                                }
+                                className="rounded-lg border border-navy/15 bg-slate-50 px-2 py-1 text-[10px] font-black text-navy cursor-pointer shrink-0"
+                              >
+                                {STATUS_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                       {(enr.payments || []).map((p: any) => {
                         const isPaid = p.status === "PAYE";
@@ -667,6 +852,8 @@ export default function AdminCaisseClientView({
                         </div>
                       );
                     })()}
+                    </div>
+                    )}
                   </div>
                 );
               })}

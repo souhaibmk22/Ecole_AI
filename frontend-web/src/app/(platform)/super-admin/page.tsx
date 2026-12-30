@@ -1,6 +1,6 @@
 import Link from "next/link";
 import StatCard from "@/components/platform/StatCard";
-import AdminDirectionBiPanel from "@/components/platform/AdminDirectionBiPanel";
+import SuperAdminOverviewTabs from "@/components/platform/SuperAdminOverviewTabs";
 import { gatewayFetch } from "@/lib/api";
 import { getAuthToken } from "@/lib/auth/serverAuth";
 import { MOCK_SUPER_ADMIN_STATS } from "@/lib/mock/mockData";
@@ -46,6 +46,10 @@ export default async function SuperAdminDashboard() {
         </p>
       </div>
 
+      <SuperAdminOverviewTabs
+        token={token}
+        overviewContent={
+          <div className="space-y-8">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title="Direction"
@@ -151,9 +155,9 @@ export default async function SuperAdminDashboard() {
           </div>
         </div>
       </div>
-
-      {/* Tableau BI Direction avancé (temps réel PostgreSQL) */}
-      <AdminDirectionBiPanel token={token} />
+          </div>
+        }
+      />
     </div>
   );
 }

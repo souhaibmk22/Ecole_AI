@@ -8,6 +8,7 @@ export default function AdminDirectionBiPanel({ token }: { token?: string | null
   const [bi, setBi] = useState<any>(null);
   const [visits, setVisits] = useState<{ total: number; todayCount: number }>({ total: 0, todayCount: 0 });
   const [loading, setLoading] = useState(true);
+  const [granularity, setGranularity] = useState<"week" | "month" | "year">("month");
 
   useEffect(() => {
     Promise.all([
@@ -35,7 +36,13 @@ export default function AdminDirectionBiPanel({ token }: { token?: string | null
 
   if (!bi) return null;
 
-  const maxEnroll = Math.max(1, ...(bi.enrollmentsByMonth || []).map((m: any) => m.count || 0));
+  const activeEnrollSeries =
+    granularity === "week"
+      ? bi.enrollmentsByWeek || []
+      : granularity === "year"
+      ? bi.enrollmentsByYear || []
+      : bi.enrollmentsByMonth || [];
+  const maxEnroll = Math.max(1, ...activeEnrollSeries.map((m: any) => m.count || 0));
   const maxRes = Math.max(1, ...(bi.resourcesBySubject || []).map((r: any) => r.total || 0));
   const maxLoad = Math.max(
     1,
@@ -90,14 +97,36 @@ export default function AdminDirectionBiPanel({ token }: { token?: string | null
 
       {/* 2 graphiques côte à côte */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Évolution des inscriptions */}
+        {/* Évolution des inscriptions (Semaine / Mois / Année) */}
         <div className="bg-white rounded-3xl p-6 border border-navy/10 shadow-sm space-y-4">
-          <h3 className="text-sm font-black text-navy">Évolution des inscriptions (par mois)</h3>
-          {(!bi.enrollmentsByMonth || bi.enrollmentsByMonth.length === 0) ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-black text-navy">Évolution des inscriptions</h3>
+            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+              {(
+                [
+                  { id: "week", label: "Semaine" },
+                  { id: "month", label: "Mois" },
+                  { id: "year", label: "Année" },
+                ] as const
+              ).map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => setGranularity(g.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer transition-all ${
+                    granularity === g.id ? "bg-navy text-white shadow-xs" : "text-navy/60 hover:text-navy"
+                  }`}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {activeEnrollSeries.length === 0 ? (
             <p className="text-xs text-navy/50">Aucune inscription enregistrée.</p>
           ) : (
             <div className="space-y-2.5">
-              {bi.enrollmentsByMonth.map((m: any) => (
+              {activeEnrollSeries.map((m: any) => (
                 <div key={m.key} className="space-y-1 text-xs">
                   <div className="flex justify-between">
                     <span className="font-bold text-navy capitalize">{m.label}</span>
@@ -209,6 +238,44 @@ export default function AdminDirectionBiPanel({ token }: { token?: string | null
             </div>
           )}
         </div>
+
+        {/* État & évolution du catalogue */}
+        {bi.catalogueStats && (
+          <div className="lg:col-span-2 bg-white rounded-3xl p-6 border border-navy/10 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-sm font-black text-navy flex items-center gap-1.5">
+                <BookOpen className="w-4 h-4 text-purple-600" />
+                État &amp; Évolution du Catalogue
+              </h3>
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-black">
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  {bi.catalogueStats.active} active(s)
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                  {bi.catalogueStats.draft} brouillon(s)
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-slate-100 text-navy/60 border border-navy/10">
+                  {bi.catalogueStats.archived} archivée(s)
+                </span>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {(bi.catalogueStats.topOffers || []).map((o: any, idx: number) => (
+                <div key={o.id} className="bg-slate-50 border border-navy/10 rounded-2xl p-3.5 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-black text-purple-700">#{idx + 1} POPULAIRE</span>
+                    <span className="text-[10px] font-bold text-navy/50">{o.status}</span>
+                  </div>
+                  <div className="font-bold text-navy truncate">{o.title}</div>
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-black text-orange">{formatDa(o.priceDa)}</span>
+                    <span className="font-bold text-teal-dark">{o.enrollmentsCount} inscription(s)</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

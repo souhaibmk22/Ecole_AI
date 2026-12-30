@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, OnModuleInit, OnModuleDestroy, Optional } from '@nestjs/common';
 import { RpcException } from '@nestjs/microservices';
 import {
   PrismaService,
@@ -22,11 +22,87 @@ import * as bcrypt from 'bcryptjs';
 import * as nodemailer from 'nodemailer';
 
 @Injectable()
-export class ScolariteService {
+export class ScolariteService implements OnModuleInit, OnModuleDestroy {
+  private sessionReminderTimer?: ReturnType<typeof setInterval>;
+
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly cache?: RedisCacheService,
   ) {}
+
+  onModuleInit() {
+    if (process.env.NODE_ENV === 'test') return;
+    // Rappels automatiques 24h avant les séances (vérification toutes les 15 min)
+    this.sessionReminderTimer = setInterval(() => {
+      void this.sendUpcomingSessionReminders().catch(() => {});
+    }, 15 * 60 * 1000);
+  }
+
+  onModuleDestroy() {
+    if (this.sessionReminderTimer) clearInterval(this.sessionReminderTimer);
+  }
+
+  async sendUpcomingSessionReminders() {
+    const now = new Date();
+    const in24h = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    const sessions = await this.prisma.liveSession.findMany({
+      where: {
+        status: 'SCHEDULED',
+        startTime: { gte: now, lte: in24h },
+      },
+      include: {
+        subject: { select: { name: true } },
+        classGroup: {
+          include: {
+            enrollments: { select: { studentId: true, parentId: true } },
+          },
+        },
+      },
+      take: 30,
+    });
+
+    for (const sess of sessions) {
+      const markerKey = `SESSION_REMINDER_24H:${sess.id}`;
+      const already = await this.prisma.auditLog.findFirst({
+        where: { action: 'SESSION_REMINDER_SENT', targetResource: markerKey },
+      });
+      if (already) continue;
+
+      const userIds = new Set<string>();
+      if (sess.teacherId) userIds.add(sess.teacherId);
+      for (const e of sess.classGroup?.enrollments || []) {
+        if (e.studentId) userIds.add(e.studentId);
+        if (e.parentId) userIds.add(e.parentId);
+      }
+
+      if (userIds.size > 0) {
+        const when = new Date(sess.startTime).toLocaleString('fr-FR', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        await this.prisma.notification.createMany({
+          data: Array.from(userIds).map((uid) => ({
+            userId: uid,
+            type: 'SESSION_REMINDER',
+            title: `Rappel de séance — ${sess.subject?.name || sess.title}`,
+            message: `Votre séance "${sess.title}" débute le ${when}.`,
+            linkUrl: uid === sess.teacherId ? '/prof/planning' : '/etudiant/planning',
+          })),
+        });
+      }
+
+      await this.prisma.auditLog.create({
+        data: {
+          actorId: null,
+          action: 'SESSION_REMINDER_SENT',
+          targetResource: markerKey,
+          details: { sessionId: sess.id, notifiedUsers: userIds.size },
+        },
+      });
+    }
+  }
 
   async getStats() {
     const [
@@ -2054,17 +2130,61 @@ export class ScolariteService {
         this.listRooms(),
       ]);
 
-    // 1. Évolution des inscriptions par mois
+    // 1. Évolution des inscriptions par semaine / mois / année
+    const enrollByWeekMap = new Map<string, { label: string; count: number; revenueDa: number }>();
     const enrollByMonthMap = new Map<string, { label: string; count: number; revenueDa: number }>();
+    const enrollByYearMap = new Map<string, { label: string; count: number; revenueDa: number }>();
+
     for (const e of enrollments) {
       const d = new Date(e.createdAt);
+      const net = Math.max(0, (e.totalAmountDa || 0) - (e.discountAmountDa || 0));
+
+      // Semaine (ISO approx)
+      const startOfYear = new Date(d.getFullYear(), 0, 1);
+      const weekNum = Math.ceil((((d.getTime() - startOfYear.getTime()) / 86400000) + startOfYear.getDay() + 1) / 7);
+      const wKey = `${d.getFullYear()}-S${String(weekNum).padStart(2, '0')}`;
+      const wPrev = enrollByWeekMap.get(wKey) || { label: `S${weekNum} · ${d.getFullYear()}`, count: 0, revenueDa: 0 };
+      wPrev.count += 1;
+      wPrev.revenueDa += net;
+      enrollByWeekMap.set(wKey, wPrev);
+
+      // Mois
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       const label = d.toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' });
       const prev = enrollByMonthMap.get(key) || { label, count: 0, revenueDa: 0 };
       prev.count += 1;
-      prev.revenueDa += Math.max(0, (e.totalAmountDa || 0) - (e.discountAmountDa || 0));
+      prev.revenueDa += net;
       enrollByMonthMap.set(key, prev);
+
+      // Année
+      const yKey = String(d.getFullYear());
+      const yPrev = enrollByYearMap.get(yKey) || { label: yKey, count: 0, revenueDa: 0 };
+      yPrev.count += 1;
+      yPrev.revenueDa += net;
+      enrollByYearMap.set(yKey, yPrev);
     }
+
+    // 1b. État & évolution du catalogue
+    const offersList = await this.prisma.offer.findMany({
+      include: { _count: { select: { enrollmentItems: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+    const catalogueStats = {
+      total: offersList.length,
+      active: offersList.filter((o) => o.status === 'ACTIF').length,
+      archived: offersList.filter((o) => o.status === 'ARCHIVE').length,
+      draft: offersList.filter((o) => o.status === 'BROUILLON').length,
+      topOffers: [...offersList]
+        .sort((a, b) => (b._count?.enrollmentItems || 0) - (a._count?.enrollmentItems || 0))
+        .slice(0, 5)
+        .map((o) => ({
+          id: o.id,
+          title: o.title,
+          priceDa: o.priceDa,
+          status: o.status,
+          enrollmentsCount: o._count?.enrollmentItems || 0,
+        })),
+    };
 
     // 2. Ressources pédagogiques (supports + devoirs) par matière
     const resBySubjectMap = new Map<string, { subject: string; materials: number; assignments: number; total: number }>();
@@ -2119,9 +2239,16 @@ export class ScolariteService {
       totalMaterials: materials.length,
       totalAssignments: assignments.length,
       avgRoomOccupancy,
+      enrollmentsByWeek: Array.from(enrollByWeekMap.entries())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, v]) => ({ key, ...v })),
       enrollmentsByMonth: Array.from(enrollByMonthMap.entries())
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([key, v]) => ({ key, ...v })),
+      enrollmentsByYear: Array.from(enrollByYearMap.entries())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, v]) => ({ key, ...v })),
+      catalogueStats,
       resourcesBySubject: Array.from(resBySubjectMap.values())
         .sort((a, b) => b.total - a.total)
         .slice(0, 8),

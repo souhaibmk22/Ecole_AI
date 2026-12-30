@@ -60,7 +60,13 @@ export default async function ClassesPage() {
           studentId: e.studentId,
           createdAt: e.createdAt || new Date().toISOString(),
           student: studentsById.get(e.studentId) || e.student || null,
-        }));
+          accessStatus: e.accessStatus,
+          offers: (e.items || []).map((it: any) => ({
+            id: it.offer?.id || it.offerId,
+            title: it.offer?.title || "Offre",
+            accessStatus: it.accessStatus || e.accessStatus,
+          })),
+        })) as any;
 
       const classes: ClassItem[] = baseClasses.map((c) => ({
         ...c,

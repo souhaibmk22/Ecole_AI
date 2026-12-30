@@ -77,15 +77,9 @@ export default function PlatformShell({ user, children }: PlatformShellProps) {
           sectionTitle: "Gouvernance & Finances",
           items: [
             { label: "Vue Globale", href: "/super-admin", icon: LayoutDashboard },
-            { label: "Bilan Financier (DA)", href: "/super-admin/finances", icon: Wallet },
-            { label: "Journal d'Audit", href: "/super-admin/audit", icon: ShieldAlert },
-          ],
-        },
-        {
-          sectionTitle: "Caisse & Offres (DA)",
-          items: [
-            { label: "Caisse & F02.6", href: "/admin/caisse", icon: CreditCard },
+            { label: "Finances, Caisse & Paie (DA)", href: "/super-admin/finances", icon: Wallet },
             { label: "Gestion des Offres", href: "/admin/catalogue", icon: Tag },
+            { label: "Journal d'Audit", href: "/super-admin/audit", icon: ShieldAlert },
           ],
         },
         {

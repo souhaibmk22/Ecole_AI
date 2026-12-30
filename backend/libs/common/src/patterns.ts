@@ -46,6 +46,7 @@ export const INSCRIPTION_PATTERNS = {
   RECORD_PAYMENT: { cmd: 'inscription.record_payment' },
   UPDATE_PAYMENT_STATUS: { cmd: 'inscription.update_payment_status' },
   UPDATE_ACCESS_STATUS: { cmd: 'inscription.update_access_status' },
+  UPDATE_ITEM_ACCESS_STATUS: { cmd: 'inscription.update_item_access_status' },
   UPDATE_DISCOUNT: { cmd: 'inscription.update_discount' },
   CHECK_STUDENT_ACCESS: { cmd: 'inscription.check_access' },
   GET_FINANCES_SUMMARY: { cmd: 'inscription.finances_summary' },

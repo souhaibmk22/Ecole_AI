@@ -431,6 +431,24 @@ export class GatewayController {
   }
 
   @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
+  @Patch('enrollments/:id/items/:itemId/access-status')
+  @UseGuards(JwtRolesGuard)
+  @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')
+  @ApiOperation({ summary: 'Valider / bloquer individuellement une unité (F02.6 par unité)' })
+  updateItemAccessStatus(
+    @Param('id') id: string,
+    @Param('itemId') itemId: string,
+    @Body() body: any,
+  ) {
+    return this.sendRpc(this.inscriptionClient, INSCRIPTION_PATTERNS.UPDATE_ITEM_ACCESS_STATUS, {
+      enrollmentId: id,
+      itemId,
+      accessStatus: body.accessStatus,
+      adminId: body.adminId,
+    });
+  }
+
+  @ApiTags('Inscriptions & 4 Statuts d’Accès (MS-Inscription)')
   @Patch('enrollments/:id/discount')
   @UseGuards(JwtRolesGuard)
   @Roles('SUPER_ADMIN', 'DIRECTION', 'ADMIN')

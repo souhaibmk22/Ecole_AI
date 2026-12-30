@@ -31,7 +31,7 @@ const GATEWAY_DEMO_ACCOUNTS: Record<Role, { identifier: string; label: string }>
   SUPER_ADMIN: { identifier: "direction@ecole-ai.dz", label: "D. Benabdallah" },
   DIRECTION: { identifier: "direction@ecole-ai.dz", label: "D. Benabdallah" },
   ADMIN: { identifier: "admin@ecole-ai.dz", label: "N. Khelifi" },
-  VIE_SCOLAIRE: { identifier: "admin@ecole-ai.dz", label: "Vie Scolaire" },
+  VIE_SCOLAIRE: { identifier: "viescolaire@ecole-ai.dz", label: "R. Mansouri" },
   PROF: { identifier: "amine.prof@ecole-ai.dz", label: "A. Boudjemaa" },
   ETUDIANT: { identifier: "yanis.eleve@ecole-ai.dz", label: "Yanis Zerrouki" },
   PARENT: { identifier: "kamel.parent@ecole-ai.dz", label: "Kamel Zerrouki" },
@@ -206,12 +206,25 @@ function LoginForm() {
             type="button"
             onClick={() => handleQuickLogin("ADMIN")}
             disabled={loading}
-            className="flex items-center gap-1.5 px-2.5 py-2 bg-white hover:bg-orange/10 hover:border-orange border border-navy/10 rounded-xl text-left transition-all shadow-sm group cursor-pointer col-span-2 sm:col-span-1"
+            className="flex items-center gap-1.5 px-2.5 py-2 bg-white hover:bg-orange/10 hover:border-orange border border-navy/10 rounded-xl text-left transition-all shadow-sm group cursor-pointer"
           >
             <Shield className="w-3.5 h-3.5 text-orange group-hover:scale-110 transition-transform" />
             <div>
               <div className="text-[11px] font-black text-navy leading-none">Admin</div>
               <div className="text-[9px] text-navy/50">{GATEWAY_DEMO_ACCOUNTS.ADMIN.label}</div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleQuickLogin("VIE_SCOLAIRE")}
+            disabled={loading}
+            className="flex items-center gap-1.5 px-2.5 py-2 bg-white hover:bg-amber-50 hover:border-amber-400 border border-navy/10 rounded-xl text-left transition-all shadow-sm group cursor-pointer"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-amber-600 group-hover:scale-110 transition-transform" />
+            <div>
+              <div className="text-[11px] font-black text-navy leading-none">Vie Scolaire</div>
+              <div className="text-[9px] text-navy/50">{GATEWAY_DEMO_ACCOUNTS.VIE_SCOLAIRE.label}</div>
             </div>
           </button>
         </div>
