@@ -710,8 +710,21 @@ export default function AdminCatalogueClientView({
               <button
                 data-testid="submit-offer-btn"
                 type="submit"
-                disabled={submitting}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-orange hover:bg-orange/90 text-white px-5 py-2.5 font-black cursor-pointer disabled:opacity-50"
+                disabled={
+                  submitting ||
+                  subjects.filter((sub) => sub.levelCode === levelCode).length === 0 ||
+                  subjectIds.filter((id) =>
+                    subjects.some((sub) => sub.id === id && sub.levelCode === levelCode)
+                  ).length === 0
+                }
+                title={
+                  subjects.filter((sub) => sub.levelCode === levelCode).length === 0
+                    ? `Créez d'abord une matière pour le niveau ${levelCode}`
+                    : subjectIds.length === 0
+                    ? "Sélectionnez au moins une matière incluse dans l'offre"
+                    : ""
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl bg-orange hover:bg-orange/90 text-white px-5 py-2.5 font-black cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>{editing ? "Enregistrer" : "Créer l'offre"}</span>

@@ -412,6 +412,12 @@ export default function AdminDemandesClientView({
                               ✓ Compte Élève créé : @{inq.createdStudentPseudo} ({inq.createdStudentEmail})
                             </div>
                           )}
+                          {inq.assignedClassGroupName && (
+                            <div className="text-teal-dark font-bold mt-1">
+                              ✓ Affecté automatiquement au groupe : {inq.assignedClassGroupName}
+                              {inq.createdEnrollmentRef ? ` • Dossier ${inq.createdEnrollmentRef}` : ""}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

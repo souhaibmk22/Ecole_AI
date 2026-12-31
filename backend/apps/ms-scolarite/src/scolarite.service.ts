@@ -2501,7 +2501,7 @@ export class ScolariteService implements OnModuleInit, OnModuleDestroy {
     return `Ec@${randomBytes(3).toString('hex').toUpperCase()}!`;
   }
 
-  async approvePreEnrollment(dto: { id: string; adminId?: string }) {
+  async approvePreEnrollment(dto: { id: string; adminId?: string; classGroupId?: string }) {
     const row = await this.prisma.auditLog.findUnique({ where: { id: dto.id } });
     if (!row || row.action !== 'PUBLIC_PRE_ENROLLMENT') {
       throw new RpcException({ statusCode: 404, message: 'Pré-inscription introuvable.' });
@@ -2571,8 +2571,9 @@ export class ScolariteService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    // 3b. Créer automatiquement le dossier Enrollment (+ items + échéance) si des offres étaient dans le panier
+    // 3b. Créer automatiquement le dossier Enrollment (+ items + échéance + affectation groupe auto) si des offres étaient dans le panier
     let createdEnrollmentRef: string | null = null;
+    let assignedClassGroup: { id: string; name: string; levelCode: string } | null = null;
     try {
       const offerIds: string[] = Array.isArray(details.offerIds)
         ? details.offerIds.filter((id: any) => typeof id === 'string' && id.trim().length > 0)
@@ -2589,6 +2590,56 @@ export class ScolariteService implements OnModuleInit, OnModuleDestroy {
           where: { title: { in: offerTitles } },
         });
       }
+
+      // Déterminer le niveau et affecter automatiquement le groupe correspondant
+      const targetLevelCode = String(
+        matchedOffers[0]?.levelCode || details.studentLevel || '',
+      )
+        .trim()
+        .toUpperCase();
+      if (dto.classGroupId) {
+        const chosen = await this.prisma.classGroup.findUnique({
+          where: { id: dto.classGroupId },
+          select: { id: true, name: true, levelCode: true },
+        });
+        if (chosen) assignedClassGroup = chosen;
+      } else if (targetLevelCode) {
+        const matchingGroups = await this.prisma.classGroup.findMany({
+          where: { levelCode: targetLevelCode },
+          include: { _count: { select: { enrollments: true } } },
+        });
+        if (matchingGroups.length === 1) {
+          assignedClassGroup = {
+            id: matchingGroups[0].id,
+            name: matchingGroups[0].name,
+            levelCode: matchingGroups[0].levelCode,
+          };
+        } else if (matchingGroups.length > 1) {
+          // Choisir le groupe ayant le plus de places libres
+          matchingGroups.sort(
+            (a, b) =>
+              b.maxCapacity - b._count.enrollments - (a.maxCapacity - a._count.enrollments),
+          );
+          assignedClassGroup = {
+            id: matchingGroups[0].id,
+            name: matchingGroups[0].name,
+            levelCode: matchingGroups[0].levelCode,
+          };
+        }
+      }
+
+      if (assignedClassGroup) {
+        await this.prisma.profile.update({
+          where: { id: student.id },
+          data: { levelCode: assignedClassGroup.levelCode },
+        });
+      } else if (targetLevelCode) {
+        await this.prisma.profile.update({
+          where: { id: student.id },
+          data: { levelCode: targetLevelCode },
+        });
+      }
+
       if (matchedOffers.length > 0) {
         const count = await this.prisma.enrollment.count();
         const year = new Date().getFullYear();
@@ -2600,6 +2651,7 @@ export class ScolariteService implements OnModuleInit, OnModuleDestroy {
             reference: createdEnrollmentRef,
             studentId: student.id,
             parentId: parent?.id || null,
+            classGroupId: assignedClassGroup?.id || null,
             inscriptionStatus: 'EN_ATTENTE_PAIEMENT',
             accessStatus: 'NON_VALIDE_NON_AUTORISE',
             totalAmountDa: totalDa,
@@ -2672,6 +2724,8 @@ export class ScolariteService implements OnModuleInit, OnModuleDestroy {
           `Mot de passe temporaire : ${studentTempPassword}`,
           ``,
           `Offre(s) demandée(s) : ${(details.offerTitles || []).join(', ') || '—'}`,
+          assignedClassGroup ? `Classe / Groupe affecté : ${assignedClassGroup.name}` : ``,
+          createdEnrollmentRef ? `Dossier d'inscription : ${createdEnrollmentRef}` : ``,
           `Montant : ${Number(details.totalAmountDa || 0).toLocaleString('fr-FR')} DA`,
           `Connexion : ${loginUrl}`,
           ``,
@@ -2702,6 +2756,9 @@ export class ScolariteService implements OnModuleInit, OnModuleDestroy {
           createdParentPseudo: parent?.pseudo || null,
           createdStudentPseudo: student.pseudo,
           createdStudentEmail: student.email,
+          createdEnrollmentRef,
+          assignedClassGroupId: assignedClassGroup?.id || null,
+          assignedClassGroupName: assignedClassGroup?.name || null,
           emailSent,
         },
       },
@@ -2710,13 +2767,17 @@ export class ScolariteService implements OnModuleInit, OnModuleDestroy {
     return {
       success: true,
       emailSent,
+      createdEnrollmentRef,
+      assignedClassGroup,
       parent: parent
         ? { pseudo: parent.pseudo, email: parent.email, isNew: Boolean(parentTempPassword) }
         : null,
       student: { pseudo: student.pseudo, email: student.email },
-      message: emailSent
-        ? `${isStudentOnly ? 'Compte Élève créé' : 'Comptes Parent & Élève créés'} et identifiants envoyés par email à ${recipientEmail}.`
-        : `${isStudentOnly ? 'Compte Élève créé' : 'Comptes Parent & Élève créés'} (${student.pseudo} / ${student.email}). SMTP non configuré.`,
+      message:
+        (emailSent
+          ? `${isStudentOnly ? 'Compte Élève créé' : 'Comptes Parent & Élève créés'} et identifiants envoyés par email à ${recipientEmail}.`
+          : `${isStudentOnly ? 'Compte Élève créé' : 'Comptes Parent & Élève créés'} (${student.pseudo} / ${student.email}). SMTP non configuré.`) +
+        (assignedClassGroup ? ` Élève affecté automatiquement au groupe : ${assignedClassGroup.name}.` : ''),
     };
   }
 
