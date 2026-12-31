@@ -242,6 +242,7 @@ export default function UsersClientView({
 
   // Modale de suppression
   const [deletingUser, setDeletingUser] = useState<Profile | null>(null);
+  const [openingDossierId, setOpeningDossierId] = useState<string | null>(null);
   const [suspendingUser, setSuspendingUser] = useState<Profile | null>(null);
   const [suspendReason, setSuspendReason] = useState("Impayé / Non-paiement");
   const [suspendNote, setSuspendNote] = useState("");
@@ -942,7 +943,10 @@ export default function UsersClientView({
                     <tr
                       key={p.id}
                       onClick={() => {
-                        if (!isSelf) router.push(`/admin/utilisateurs/${p.id}`);
+                        if (!isSelf && !openingDossierId) {
+                          setOpeningDossierId(p.id);
+                          router.push(`/admin/utilisateurs/${p.id}`);
+                        }
                       }}
                       className={`transition-colors ${
                         isSelf
@@ -1020,12 +1024,25 @@ export default function UsersClientView({
                             </span>
                           ) : (
                             <button
-                              onClick={() => router.push(`/admin/utilisateurs/${p.id}`)}
+                              disabled={openingDossierId === p.id}
+                              onClick={() => {
+                                setOpeningDossierId(p.id);
+                                router.push(`/admin/utilisateurs/${p.id}`);
+                              }}
                               title="Ouvrir la fiche complète (profil, mot de passe, présences, notes)"
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-turquoise/10 hover:bg-turquoise/20 text-teal-dark font-bold text-xs transition-colors cursor-pointer border border-turquoise/20"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-turquoise/10 hover:bg-turquoise/20 disabled:opacity-75 text-teal-dark font-bold text-xs transition-colors cursor-pointer border border-turquoise/20"
                             >
-                              <Eye className="w-3.5 h-3.5 text-teal-dark" />
-                              <span className="hidden sm:inline">Dossier</span>
+                              {openingDossierId === p.id ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 text-teal-dark animate-spin" />
+                                  <span className="hidden sm:inline">Chargement...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Eye className="w-3.5 h-3.5 text-teal-dark" />
+                                  <span className="hidden sm:inline">Dossier</span>
+                                </>
+                              )}
                             </button>
                           )}
                         </div>
