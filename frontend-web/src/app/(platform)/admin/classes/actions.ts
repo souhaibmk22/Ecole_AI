@@ -169,12 +169,28 @@ export async function assignTeacherAction(formData: {
           actorId: actor?.id,
         }),
       });
+    } else {
+      const existing = await gatewayFetch<any[]>("/scolarite/teacher-subjects", { token }).catch(() => []);
+      const toRemove = (Array.isArray(existing) ? existing : []).filter(
+        (ts) => ts.subjectId === formData.subjectId
+      );
+      await Promise.all(
+        toRemove.map((ts) =>
+          gatewayFetch(
+            `/scolarite/teacher-subjects/${encodeURIComponent(ts.id)}${actor?.id ? `?actorId=${encodeURIComponent(actor.id)}` : ""}`,
+            { method: "DELETE", token }
+          )
+        )
+      );
     }
-  } catch {
-    // ignore fallback
+    revalidatePath("/admin/classes");
+    return { success: true, error: undefined as string | undefined };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || "Impossible d'affecter l'enseignant.",
+    };
   }
-  revalidatePath("/admin/classes");
-  return { success: true, error: undefined as string | undefined };
 }
 
 export async function enrollStudentAction(formData: {

@@ -22,14 +22,15 @@ export default async function EtudiantDashboard() {
 
   if (!user.id.startsWith("d0000000")) {
     try {
-      const [classInfo, sessions, assignmentsRes, rawSubjects, summaryRes, rawOffers, accessRes] = await Promise.all([
+      const [classInfo, sessions, assignmentsRes, rawSubjects, summaryRes, rawOffers, accessRes, teacherSubjectsRes] = await Promise.all([
         getStudentClassInfo(user.id),
-        gatewayFetch<any[]>(`/scolarite/sessions?studentId=${encodeURIComponent(user.id)}`, { token, timeoutMs: 2500 }).catch(() => null),
-        gatewayFetch<any>(`/pedagogie/assignments?studentId=${encodeURIComponent(user.id)}&page=1&limit=20`, { token, timeoutMs: 2500 }).catch(() => null),
-        gatewayFetch<any[]>("/catalogue/subjects", { token, timeoutMs: 2500 }).catch(() => null),
+        gatewayFetch<any[]>(`/scolarite/sessions?studentId=${encodeURIComponent(user.id)}`, { token, timeoutMs: 4000 }).catch(() => null),
+        gatewayFetch<any>(`/pedagogie/assignments?studentId=${encodeURIComponent(user.id)}&page=1&limit=20`, { token, timeoutMs: 4000 }).catch(() => null),
+        gatewayFetch<any[]>("/catalogue/subjects", { token, timeoutMs: 4000 }).catch(() => null),
         fetchStudentOfferSummaryAction(user.id).catch(() => null),
-        gatewayFetch<any[]>("/catalogue/offers", { token, timeoutMs: 2500 }).catch(() => []),
-        gatewayFetch<any>(`/enrollments/student/${encodeURIComponent(user.id)}/access`, { token, timeoutMs: 2500 }).catch(() => null),
+        gatewayFetch<any[]>("/catalogue/offers", { token, timeoutMs: 4000 }).catch(() => []),
+        gatewayFetch<any>(`/enrollments/student/${encodeURIComponent(user.id)}/access`, { token, timeoutMs: 4000 }).catch(() => null),
+        gatewayFetch<any[]>("/scolarite/teacher-subjects", { token, timeoutMs: 4000 }).catch(() => []),
       ]);
       offerSummary = summaryRes;
       if (Array.isArray(rawOffers)) {
@@ -72,6 +73,13 @@ export default async function EtudiantDashboard() {
           mergedMap.set(s.id, s);
         }
 
+        const teacherBySubject = new Map<string, any>();
+        for (const ts of Array.isArray(teacherSubjectsRes) ? teacherSubjectsRes : []) {
+          if (ts?.subjectId && ts?.teacher) {
+            teacherBySubject.set(ts.subjectId, ts.teacher);
+          }
+        }
+
         const mergedList = Array.from(mergedMap.values()).map((s) => {
           const isUnlocked = isGranted && authorizedIds.includes(s.id);
           return {
@@ -80,6 +88,7 @@ export default async function EtudiantDashboard() {
             levelCode: s.levelCode || null,
             isMandatory: s.isMandatory !== false,
             isLocked: !isUnlocked,
+            teacher: teacherBySubject.get(s.id) || null,
             teacherSubjects: [],
           };
         });

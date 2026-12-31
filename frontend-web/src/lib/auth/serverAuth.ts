@@ -102,7 +102,7 @@ export const getStudentClassInfo = cache(
             token,
             timeoutMs: 2500,
           }),
-          gatewayFetch<any[]>("/scolarite/classes", { token, timeoutMs: 2500 }),
+          gatewayFetch<any[]>("/scolarite/classes", { token, timeoutMs: 6000 }),
         ]);
 
         const activeEnr = (enrollments || []).find((e) => e.classGroupId) || enrollments?.[0];
@@ -134,8 +134,8 @@ export const getStudentClassInfo = cache(
     }
 
     return {
-      classId: "c0000000-0000-0000-0000-000000000001",
-      className: "Cycle Découverte — Groupe A",
+      classId: null,
+      className: null,
     };
   }
 );

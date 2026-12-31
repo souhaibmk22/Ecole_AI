@@ -47,6 +47,7 @@ export default async function ClassesPage() {
           classGroupId: s.classGroupId || matchedClass?.id || s.levelCode || "",
           className: matchedClass?.name || s.level?.labelFr || s.levelCode || "Groupe",
           isMandatory: s.isMandatory !== false,
+          teacherId: firstTeacher?.id || undefined,
           teacher: firstTeacher,
         };
       });
