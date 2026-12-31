@@ -2571,6 +2571,66 @@ export class ScolariteService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
+    // 3b. Créer automatiquement le dossier Enrollment (+ items + échéance) si des offres étaient dans le panier
+    let createdEnrollmentRef: string | null = null;
+    try {
+      const offerIds: string[] = Array.isArray(details.offerIds)
+        ? details.offerIds.filter((id: any) => typeof id === 'string' && id.trim().length > 0)
+        : [];
+      const offerTitles: string[] = Array.isArray(details.offerTitles)
+        ? details.offerTitles.filter((t: any) => typeof t === 'string' && t.trim().length > 0)
+        : [];
+      let matchedOffers =
+        offerIds.length > 0
+          ? await this.prisma.offer.findMany({ where: { id: { in: offerIds } } })
+          : [];
+      if (matchedOffers.length === 0 && offerTitles.length > 0) {
+        matchedOffers = await this.prisma.offer.findMany({
+          where: { title: { in: offerTitles } },
+        });
+      }
+      if (matchedOffers.length > 0) {
+        const count = await this.prisma.enrollment.count();
+        const year = new Date().getFullYear();
+        createdEnrollmentRef = `INS-${year}-${String(count + 1).padStart(4, '0')}`;
+        const totalDa = matchedOffers.reduce((s, o) => s + Number(o.priceDa || 0), 0);
+        const dueDate = new Date(Date.now() + 7 * 86400000);
+        await this.prisma.enrollment.create({
+          data: {
+            reference: createdEnrollmentRef,
+            studentId: student.id,
+            parentId: parent?.id || null,
+            inscriptionStatus: 'EN_ATTENTE_PAIEMENT',
+            accessStatus: 'NON_VALIDE_NON_AUTORISE',
+            totalAmountDa: totalDa,
+            paymentMode: 'COMPTANT',
+            items: {
+              create: matchedOffers.map((o) => ({
+                offerId: o.id,
+                unitPriceDa: Number(o.priceDa || 0),
+                quantity: 1,
+                accessStatus: 'NON_VALIDE_NON_AUTORISE',
+              })),
+            },
+            payments: {
+              create: [
+                {
+                  installmentNum: 1,
+                  amountDa: totalDa,
+                  dueDate,
+                  status: 'EN_ATTENTE',
+                },
+              ],
+            },
+          },
+        });
+      }
+    } catch (enrErr) {
+      console.warn(
+        `Création automatique Enrollment échouée pour ${details.reference}: ${(enrErr as any)?.message}`,
+      );
+    }
+
     // 4. Envoyer les identifiants par email via Mailtrap / SMTP
     let emailSent = false;
     const smtpHost = process.env.SMTP_HOST;
