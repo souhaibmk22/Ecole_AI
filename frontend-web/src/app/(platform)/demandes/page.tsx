@@ -10,7 +10,7 @@ export default async function DemandesPage() {
   if (!profile) redirect("/login");
   const token = await getAuthToken();
 
-  const [subjects, teachers, requests, appointments, evaluations] = await Promise.all([
+  const [subjects, teachers, requests, appointments, evaluations, accessRes] = await Promise.all([
     gatewayFetch<any[]>("/catalogue/subjects", { token, timeoutMs: 2500 }).catch(() => []),
     gatewayFetch<any[]>("/users?role=PROF", { token, timeoutMs: 2500 }).catch(() => []),
     gatewayFetch<any[]>(`/scolarite/private-requests?requesterId=${encodeURIComponent(profile.id)}`, {
@@ -25,11 +25,26 @@ export default async function DemandesPage() {
       token,
       timeoutMs: 2500,
     }).catch(() => []),
+    profile.role === "ETUDIANT"
+      ? gatewayFetch<any>(`/enrollments/check-access/${encodeURIComponent(profile.id)}`, {
+          token,
+          timeoutMs: 2500,
+        }).catch(() => null)
+      : Promise.resolve(null),
   ]);
+
+  const rawSubjects = Array.isArray(subjects) ? subjects : [];
+  const authorizedIds: string[] = Array.isArray(accessRes?.authorizedSubjectIds)
+    ? accessRes.authorizedSubjectIds
+    : [];
+  const filteredSubjects =
+    profile.role === "ETUDIANT" && authorizedIds.length > 0
+      ? rawSubjects.filter((s: any) => authorizedIds.includes(s.id))
+      : rawSubjects;
 
   return (
     <DemandesClientView
-      subjects={Array.isArray(subjects) ? subjects : []}
+      subjects={filteredSubjects}
       teachers={Array.isArray(teachers) ? teachers : []}
       initialRequests={Array.isArray(requests) ? requests : []}
       initialAppointments={Array.isArray(appointments) ? appointments : []}

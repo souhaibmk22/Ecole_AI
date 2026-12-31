@@ -24,10 +24,7 @@ export default async function EtudiantCoursPage({
       : (MOCK_USERS.ETUDIANT as Profile);
 
   const { classId } = await getStudentClassInfo(activeProfile.id);
-  let classSubjects = classId ? await getClassSubjectsCached(classId).catch(() => []) : [];
-  if (!classSubjects || classSubjects.length === 0) {
-    classSubjects = MOCK_ALL_SUBJECTS_LIST;
-  }
+  const classSubjects = classId ? await getClassSubjectsCached(classId).catch(() => []) : [];
 
   const res = await fetchStudentMaterialsAction().catch(() => ({
     success: true,
@@ -35,17 +32,12 @@ export default async function EtudiantCoursPage({
     accessGranted: true,
     accessStatus: undefined as string | undefined,
     reason: undefined as string | undefined,
-    data: getMockCourseMaterials(),
-    subjects: MOCK_ALL_SUBJECTS_LIST,
+    data: [],
+    subjects: [],
   }));
 
   const isBlocked = res.accessGranted === false;
-  const initialMaterials =
-    isBlocked
-      ? []
-      : res.data && res.data.length > 0
-      ? res.data
-      : getMockCourseMaterials();
+  const initialMaterials = isBlocked ? [] : Array.isArray(res.data) ? res.data : [];
 
   return (
     <Suspense fallback={<div className="p-12 text-center text-xs text-navy/50">Chargement des supports...</div>}>
