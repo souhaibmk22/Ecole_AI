@@ -28,8 +28,8 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('api/docs', app, document);
 
-  const port = Number(process.env.GATEWAY_PORT || 4000);
-  await app.listen(port);
+  const port = Number(process.env.PORT || process.env.GATEWAY_PORT || 4000);
+  await app.listen(port, '0.0.0.0');
   console.log(`🚀 API Gateway démarrée sur http://localhost:${port}/api`);
   console.log(`📖 Documentation Swagger sur http://localhost:${port}/api/docs`);
 }
