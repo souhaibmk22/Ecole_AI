@@ -26,7 +26,7 @@ export default async function DemandesPage() {
       timeoutMs: 2500,
     }).catch(() => []),
     profile.role === "ETUDIANT"
-      ? gatewayFetch<any>(`/enrollments/check-access/${encodeURIComponent(profile.id)}`, {
+      ? gatewayFetch<any>(`/enrollments/student/${encodeURIComponent(profile.id)}/access`, {
           token,
           timeoutMs: 2500,
         }).catch(() => null)

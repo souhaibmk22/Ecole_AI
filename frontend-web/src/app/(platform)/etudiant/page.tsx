@@ -29,7 +29,7 @@ export default async function EtudiantDashboard() {
         gatewayFetch<any[]>("/catalogue/subjects", { token, timeoutMs: 2500 }).catch(() => null),
         fetchStudentOfferSummaryAction(user.id).catch(() => null),
         gatewayFetch<any[]>("/catalogue/offers", { token, timeoutMs: 2500 }).catch(() => []),
-        gatewayFetch<any>(`/enrollments/check-access/${encodeURIComponent(user.id)}`, { token, timeoutMs: 2500 }).catch(() => null),
+        gatewayFetch<any>(`/enrollments/student/${encodeURIComponent(user.id)}/access`, { token, timeoutMs: 2500 }).catch(() => null),
       ]);
       offerSummary = summaryRes;
       if (Array.isArray(rawOffers)) {
@@ -55,17 +55,38 @@ export default async function EtudiantDashboard() {
           ? accessRes.authorizedSubjectIds
           : [];
         const isGranted = accessRes?.accessGranted ?? summaryRes?.accessGranted ?? false;
-        const visibleSubjects = !isGranted
-          ? []
-          : authorizedIds.length > 0
-          ? rawSubjects.filter((s) => authorizedIds.includes(s.id))
-          : rawSubjects.slice(0, 8);
-        classSubjects = visibleSubjects.map((s) => ({
-          id: s.id,
-          name: s.name,
-          isMandatory: s.isMandatory !== false,
-          teacherSubjects: [],
-        }));
+
+        // Niveau de l'élève : profil -> niveau des matières autorisées -> classe
+        const authSubjects = rawSubjects.filter((s) => authorizedIds.includes(s.id));
+        const levelFromAuth = authSubjects[0]?.levelCode ? String(authSubjects[0].levelCode).toUpperCase() : "";
+        const levelFromClass =
+          (classInfo.className || "").match(/\b(1AP|2AP|3AP|4AP|5AP|1AM|2AM|3AM|4AM|1AS|2AS|3AS|ADULTE)\b/i)?.[1]?.toUpperCase() || "";
+        const effectiveLevel = (user.user_metadata?.levelCode || levelFromAuth || levelFromClass || "").toUpperCase();
+
+        // Matières du même niveau + matières explicitement autorisées
+        const sameLevel = effectiveLevel
+          ? rawSubjects.filter((s) => String(s.levelCode || "").toUpperCase() === effectiveLevel)
+          : [];
+        const mergedMap = new Map<string, any>();
+        for (const s of [...authSubjects, ...sameLevel]) {
+          mergedMap.set(s.id, s);
+        }
+
+        const mergedList = Array.from(mergedMap.values()).map((s) => {
+          const isUnlocked = isGranted && authorizedIds.includes(s.id);
+          return {
+            id: s.id,
+            name: s.name,
+            levelCode: s.levelCode || null,
+            isMandatory: s.isMandatory !== false,
+            isLocked: !isUnlocked,
+            teacherSubjects: [],
+          };
+        });
+
+        // Autorisées d'abord, puis verrouillées (même classe / niveau)
+        mergedList.sort((a, b) => Number(a.isLocked) - Number(b.isLocked));
+        classSubjects = mergedList;
       }
 
       if (Array.isArray(sessions)) {

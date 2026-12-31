@@ -198,7 +198,7 @@ export default function EtudiantDashboardClientView({
         <div className="block">
           <StatCard
             title="Matières Actives"
-            value={classSubjects.length}
+            value={classSubjects.filter((s: any) => !s.isLocked).length}
             subtitle="Au programme de votre classe"
             icon={Award}
             color="navy"
@@ -250,17 +250,22 @@ export default function EtudiantDashboardClientView({
         </div>
       )}
 
-      {/* Mes Matières & Accès Direct aux Cours et Devoirs */}
+      {/* Matières & Accès Direct (Autorisées vs Verrouillées selon l'offre) */}
       {classSubjects.length > 0 && (
         <div className="space-y-4">
           <div className="bg-white/90 backdrop-blur-md rounded-3xl p-5 sm:p-6 border border-navy/10 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h3 className="text-lg font-black text-navy flex items-center gap-2">
                 <BookOpen className="w-5 h-5 text-turquoise" />
-                <span>Programme de ma classe ({classSubjects.length} matières)</span>
+                <span>
+                  Programme de ma classe ({classSubjects.filter((s: any) => !s.isLocked).length} autorisée(s)
+                  {classSubjects.some((s: any) => s.isLocked)
+                    ? ` • ${classSubjects.filter((s: any) => s.isLocked).length} verrouillée(s)`
+                    : ""})
+                </span>
               </h3>
               <p className="text-xs text-navy/70 font-semibold mt-1">
-                👉 Cliquez sur une matière pour ouvrir directement ses supports de cours ou ses devoirs.
+                👉 Les matières incluses dans votre offre sont ouvertes. Les autres matières de votre niveau sont verrouillées (ajoutez une offre pour les débloquer).
               </p>
             </div>
           </div>
@@ -272,22 +277,46 @@ export default function EtudiantDashboardClientView({
                 ? `${teacherProfile.firstName || ""} ${teacherProfile.lastName || ""}`.trim()
                 : "Professeur non assigné";
 
+              if (sub.isLocked) {
+                return (
+                  <Link
+                    key={sub.id}
+                    href="/etudiant/catalogue"
+                    className="p-5 rounded-2xl bg-slate-50/90 border border-dashed border-navy/20 hover:border-orange/50 transition-all flex flex-col justify-between text-left opacity-80 hover:opacity-100"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700">
+                          <Lock className="w-3 h-3" />
+                          Verrouillée
+                        </span>
+                        <span className="text-[10px] font-bold text-orange">
+                          Offre requise →
+                        </span>
+                      </div>
+
+                      <h4 className="font-black text-navy/60 text-base mt-2.5">
+                        {sub.name}
+                      </h4>
+                    </div>
+
+                    <div className="mt-4 pt-3 border-t border-navy/10 text-[11px] text-navy/50 flex items-center justify-between font-bold">
+                      <span>Non incluse dans votre offre actuelle</span>
+                    </div>
+                  </Link>
+                );
+              }
+
               return (
                 <button
                   key={sub.id}
                   onClick={() => setSelectedSubject(sub)}
-                  className="p-5 rounded-2xl bg-white/95 backdrop-blur-xs hover:bg-white border border-navy/10 hover:border-turquoise/50 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between text-left group cursor-pointer"
+                  className="p-5 rounded-2xl bg-white/95 backdrop-blur-xs hover:bg-white border border-emerald-200 hover:border-turquoise shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between text-left group cursor-pointer"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
-                          sub.isMandatory
-                            ? "text-orange bg-orange/15 font-black border border-orange/20"
-                            : "text-teal-dark bg-teal-50 font-black border border-teal-200/50"
-                        }`}
-                      >
-                        {sub.isMandatory ? "Socle Commun" : "Option"}
+                      <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full text-emerald-800 bg-emerald-50 border border-emerald-200">
+                        Autorisée
                       </span>
 
                       <span className="text-[11px] font-black text-teal-dark opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
