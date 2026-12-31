@@ -13,22 +13,23 @@ export default async function EtudiantDashboard() {
   const { user } = await requireAuthRole(["ETUDIANT", "SUPER_ADMIN", "DIRECTION", "ADMIN"]);
   const token = await getAuthToken();
 
-  let studentClass: any = MOCK_STUDENT_CLASS;
-  let classSubjects: any[] = MOCK_STUDENT_SUBJECTS;
-  let pendingAssignmentsCount = 2;
-  let upcomingLiveCount = 1;
+  let studentClass: any = null;
+  let classSubjects: any[] = [];
+  let pendingAssignmentsCount = 0;
+  let upcomingLiveCount = 0;
   let offerSummary: any = null;
   let recommendedOffers: any[] = [];
 
   if (!user.id.startsWith("d0000000")) {
     try {
-      const [classInfo, sessions, assignmentsRes, rawSubjects, summaryRes, rawOffers] = await Promise.all([
+      const [classInfo, sessions, assignmentsRes, rawSubjects, summaryRes, rawOffers, accessRes] = await Promise.all([
         getStudentClassInfo(user.id),
         gatewayFetch<any[]>(`/scolarite/sessions?studentId=${encodeURIComponent(user.id)}`, { token, timeoutMs: 2500 }).catch(() => null),
         gatewayFetch<any>(`/pedagogie/assignments?studentId=${encodeURIComponent(user.id)}&page=1&limit=20`, { token, timeoutMs: 2500 }).catch(() => null),
         gatewayFetch<any[]>("/catalogue/subjects", { token, timeoutMs: 2500 }).catch(() => null),
         fetchStudentOfferSummaryAction(user.id).catch(() => null),
         gatewayFetch<any[]>("/catalogue/offers", { token, timeoutMs: 2500 }).catch(() => []),
+        gatewayFetch<any>(`/enrollments/check-access/${encodeURIComponent(user.id)}`, { token, timeoutMs: 2500 }).catch(() => null),
       ]);
       offerSummary = summaryRes;
       if (Array.isArray(rawOffers)) {
@@ -50,7 +51,16 @@ export default async function EtudiantDashboard() {
       }
 
       if (Array.isArray(rawSubjects) && rawSubjects.length > 0) {
-        classSubjects = rawSubjects.slice(0, 8).map((s) => ({
+        const authorizedIds: string[] = Array.isArray(accessRes?.authorizedSubjectIds)
+          ? accessRes.authorizedSubjectIds
+          : [];
+        const isGranted = accessRes?.accessGranted ?? summaryRes?.accessGranted ?? false;
+        const visibleSubjects = !isGranted
+          ? []
+          : authorizedIds.length > 0
+          ? rawSubjects.filter((s) => authorizedIds.includes(s.id))
+          : rawSubjects.slice(0, 8);
+        classSubjects = visibleSubjects.map((s) => ({
           id: s.id,
           name: s.name,
           isMandatory: s.isMandatory !== false,
