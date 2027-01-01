@@ -508,6 +508,13 @@ export class ScolariteService implements OnModuleInit, OnModuleDestroy {
         classGroup: true,
         teacher: { select: { id: true, firstName: true, lastName: true, pseudo: true } },
         room: true,
+        attendances: {
+          include: {
+            student: {
+              select: { id: true, firstName: true, lastName: true, email: true, pseudo: true, role: true },
+            },
+          },
+        },
         _count: { select: { attendances: true } },
       },
       orderBy: { startTime: 'asc' },
