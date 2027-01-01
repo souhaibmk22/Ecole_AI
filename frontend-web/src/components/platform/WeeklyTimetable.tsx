@@ -1012,7 +1012,7 @@ export default function WeeklyTimetable({
               <div className="flex items-center justify-between">
                 <span className="text-navy/60 font-semibold">Classe &amp; Groupe :</span>
                 <span className="font-bold">
-                  {selectedSessionDetail.className || "Cycle Découverte"}
+                  {selectedSessionDetail.className || "Groupe non défini"}
                 </span>
               </div>
 
@@ -1023,7 +1023,8 @@ export default function WeeklyTimetable({
                     ? `📍 ${(selectedSessionDetail as any).room.name}`
                     : selectedSessionDetail.roomName &&
                       !selectedSessionDetail.roomName.startsWith("ecole-ai-") &&
-                      !selectedSessionDetail.roomName.startsWith("cours-")
+                      !selectedSessionDetail.roomName.startsWith("cours-") &&
+                      !selectedSessionDetail.roomName.startsWith("session-")
                     ? `📍 ${selectedSessionDetail.roomName}`
                     : "💻 Classe virtuelle / En ligne"}
                 </span>
@@ -1093,19 +1094,37 @@ export default function WeeklyTimetable({
               )}
 
               {/* Action Enseignant */}
-              {role === "PROF" && onJoinSession && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onJoinSession(selectedSessionDetail);
-                    setSelectedSessionDetail(null);
-                  }}
-                  className="flex-1 bg-orange hover:bg-orange/90 text-white font-bold text-xs py-3 rounded-xl shadow-md shadow-orange/20 flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Video className="w-4 h-4" />
-                  <span>Démarrer la classe virtuelle</span>
-                </button>
-              )}
+              {role === "PROF" && (() => {
+                const roomObj = (selectedSessionDetail as any).room;
+                const rn = selectedSessionDetail.roomName || "";
+                const isVirtualSession =
+                  Boolean(roomObj?.isVirtual) ||
+                  (!roomObj &&
+                    (!rn ||
+                      rn.startsWith("ecole-ai-") ||
+                      rn.startsWith("cours-") ||
+                      rn.startsWith("session-")));
+                if (!isVirtualSession) {
+                  return (
+                    <div className="flex-1 bg-slate-100 text-navy/80 border border-navy/10 font-bold text-xs py-3 px-4 rounded-xl flex items-center justify-center gap-2">
+                      <span>📍 Séance en présentiel — {roomObj?.name || rn}</span>
+                    </div>
+                  );
+                }
+                return onJoinSession ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onJoinSession(selectedSessionDetail);
+                      setSelectedSessionDetail(null);
+                    }}
+                    className="flex-1 bg-orange hover:bg-orange/90 text-white font-bold text-xs py-3 rounded-xl shadow-md shadow-orange/20 flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Video className="w-4 h-4" />
+                    <span>Démarrer la classe virtuelle</span>
+                  </button>
+                ) : null;
+              })()}
 
               {/* Actions Administrateur (Modifier / Supprimer) */}
               {isEditable && (
