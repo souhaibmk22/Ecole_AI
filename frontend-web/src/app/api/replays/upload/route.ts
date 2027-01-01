@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getAuthToken, getAuthenticatedUser } from "@/lib/auth/serverAuth";
-import { uploadToGatewayMinio } from "@/lib/api";
+import { gatewayFetch, resolveStorageUrl, uploadToGatewayMinio } from "@/lib/api";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -28,18 +28,42 @@ export async function POST(request: NextRequest) {
     const fileExt = file.name.split(".").pop() || "webm";
     const cleanFileName = `replay_${sessionId}_${Date.now()}.${fileExt}`;
 
-    let replayUrl = `/mock-storage/replays/${cleanFileName}`;
-    try {
-      const minioRes = await uploadToGatewayMinio(file, cleanFileName, "ecole-courses", token);
-      replayUrl = minioRes.url;
-    } catch {
-      // Fallback local
+    const minioRes = await uploadToGatewayMinio(file, cleanFileName, "ecole-courses", token);
+    const storedPath = minioRes?.url;
+    if (!storedPath) {
+      return NextResponse.json(
+        { error: "Échec de l'enregistrement du fichier vidéo sur le serveur." },
+        { status: 500 }
+      );
     }
+
+    const updated = await gatewayFetch<any>(
+      `/scolarite/sessions/${encodeURIComponent(sessionId)}`,
+      {
+        method: "PATCH",
+        token,
+        body: JSON.stringify({
+          replayUrl: storedPath,
+          status: "ENDED",
+          actorId: user.id,
+        }),
+      }
+    );
+
+    if (!updated?.replayUrl) {
+      return NextResponse.json(
+        { error: "Le fichier a été envoyé mais le lien du replay n'a pas été enregistré en base." },
+        { status: 500 }
+      );
+    }
+
+    const replayUrl = resolveStorageUrl(updated.replayUrl) || updated.replayUrl;
 
     revalidatePath("/prof/planning");
     revalidatePath("/etudiant/planning");
     revalidatePath("/parent/planning");
     revalidatePath("/admin/planning");
+    revalidatePath("/admin/presences");
 
     return NextResponse.json({ success: true, replayUrl });
   } catch (error: any) {
