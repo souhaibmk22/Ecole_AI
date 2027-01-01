@@ -1666,9 +1666,19 @@ export default function ProfPlanningClientView({
                   </p>
                 </div>
 
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-2xl text-[11px] text-amber-900 leading-relaxed space-y-1">
+                  <div className="font-extrabold">⚠️ Limitation hébergement gratuit (Render Free / Vercel)</div>
+                  <p>
+                    En production, MinIO (<code>MINIO_ENDPOINT=localhost</code>) n&apos;est pas présent sur Render : les fichiers uploadés sont stockés dans le dossier temporaire <code>/tmp/ecole_ai_minio_fallback</code>, <strong>effacé à chaque mise en veille ou redémarrage de Render Free</strong> (et limités à 4,5 Mo via Vercel).
+                  </p>
+                  <p>
+                    Pour un replay <strong>permanent</strong> lisible par le prof et les élèves, privilégiez le champ <strong>2. URL directe</strong> avec un lien <strong>YouTube (Non répertorié)</strong> ou <strong>Google Drive</strong>.
+                  </p>
+                </div>
+
                 <div>
                   <label className="block text-xs font-bold text-navy uppercase mb-1.5">
-                    2. Ou coller une URL directe (Lien vidéo / Replay)
+                    2. Ou coller une URL directe (YouTube, Google Drive, MP4)
                   </label>
                   <input
                     type="url"
@@ -1733,6 +1743,15 @@ export default function ProfPlanningClientView({
                 <div className="text-white/60 text-sm">Replay non disponible.</div>
               )}
             </div>
+
+            {selectedPreviewReplaySession.replayUrl?.includes("/api/storage/file/") && (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-2xl text-[11px] text-amber-900 leading-relaxed">
+                <strong>Note technique :</strong> si la vidéo reste noire, le fichier temporaire enregistré dans{" "}
+                <code>/tmp/ecole_ai_minio_fallback</code> a été effacé lors d&apos;une mise en veille/redémarrage de{" "}
+                <strong>Render Free</strong>. Utilisez <strong>Modifier</strong> pour coller un lien permanent{" "}
+                <strong>YouTube (Non répertorié)</strong> ou <strong>Google Drive</strong>.
+              </div>
+            )}
 
             <div className="pt-2 flex items-center justify-end gap-3 border-t border-navy/5">
               <button
