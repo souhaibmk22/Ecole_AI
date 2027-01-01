@@ -41,6 +41,9 @@ import {
   uploadReplayFileAction,
   fetchTeacherLiveSessionsAction,
   markStudentAutoPresentAction,
+  fetchPresentielRosterAction,
+  savePresentielAttendanceAction,
+  type AttendanceStatusValue,
 } from "./actions";
 import { fetchUserMeetingsAction } from "@/app/(platform)/admin/planning/actions";
 
@@ -69,6 +72,93 @@ export default function ProfPlanningClientView({
   );
   const [activeMeetingSession, setActiveMeetingSession] = useState<AdminMeeting | null>(null);
   const [selectedMeetingReplay, setSelectedMeetingReplay] = useState<AdminMeeting | null>(null);
+
+  // Appel pour séances en présentiel
+  const [presentielModalSession, setPresentielModalSession] = useState<LiveSession | null>(null);
+  const [presentielRoster, setPresentielRoster] = useState<
+    Array<{
+      studentId: string;
+      firstName: string;
+      lastName: string;
+      pseudo?: string;
+      status: AttendanceStatusValue;
+      alreadyMarked: boolean;
+    }>
+  >([]);
+  const [loadingPresentielRoster, setLoadingPresentielRoster] = useState(false);
+  const [savingPresentiel, setSavingPresentiel] = useState(false);
+  const [presentielMarkEnded, setPresentielMarkEnded] = useState(true);
+  const [presentielError, setPresentielError] = useState<string | null>(null);
+  const [presentielSuccess, setPresentielSuccess] = useState<string | null>(null);
+
+  const handleOpenPresentielRollCall = async (session: LiveSession) => {
+    setPresentielModalSession(session);
+    setPresentielRoster([]);
+    setPresentielError(null);
+    setPresentielSuccess(null);
+    setPresentielMarkEnded(session.status !== "ENDED");
+    setLoadingPresentielRoster(true);
+    try {
+      const classGroupId =
+        (session as any).classGroupId || (session as any).classGroup?.id || null;
+      const res = await fetchPresentielRosterAction(session.id, classGroupId);
+      if (res.success) {
+        setPresentielRoster(res.data);
+      } else {
+        setPresentielError(res.error || "Impossible de charger la liste des élèves.");
+      }
+    } catch (err: any) {
+      setPresentielError(err?.message || "Erreur lors du chargement de la liste.");
+    } finally {
+      setLoadingPresentielRoster(false);
+    }
+  };
+
+  const handleSetPresentielStatus = (studentId: string, status: AttendanceStatusValue) => {
+    setPresentielRoster((prev) =>
+      prev.map((row) => (row.studentId === studentId ? { ...row, status } : row))
+    );
+  };
+
+  const handleSavePresentielRollCall = async () => {
+    if (!presentielModalSession) return;
+    setSavingPresentiel(true);
+    setPresentielError(null);
+    setPresentielSuccess(null);
+    try {
+      const res = await savePresentielAttendanceAction({
+        sessionId: presentielModalSession.id,
+        records: presentielRoster.map((r) => ({
+          studentId: r.studentId,
+          status: r.status,
+        })),
+        markEnded: presentielMarkEnded && presentielModalSession.status !== "ENDED",
+      });
+      if (res.success) {
+        const nextStatus =
+          presentielMarkEnded && presentielModalSession.status !== "ENDED"
+            ? ("ENDED" as const)
+            : presentielModalSession.status;
+        setSessions((prev) =>
+          prev.map((s) =>
+            s.id === presentielModalSession.id ? { ...s, status: nextStatus } : s
+          )
+        );
+        setPresentielModalSession((prev) => (prev ? { ...prev, status: nextStatus } : null));
+        setPresentielSuccess(
+          presentielMarkEnded && presentielModalSession.status !== "ENDED"
+            ? "✓ Appel validé, votre présence est enregistrée et la séance est marquée Terminée."
+            : "✓ Appel enregistré avec succès (votre présence est marquée automatiquement)."
+        );
+      } else {
+        setPresentielError(res.error || "Impossible d'enregistrer l'appel.");
+      }
+    } catch (err: any) {
+      setPresentielError(err?.message || "Erreur lors de l'enregistrement.");
+    } finally {
+      setSavingPresentiel(false);
+    }
+  };
   const [profViewMode, setProfViewMode] = useState<"timetable" | "cards" | "history">("timetable");
   const [histClass, setHistClass] = useState("ALL");
   const [histSubject, setHistSubject] = useState("ALL");
@@ -1156,8 +1246,18 @@ export default function ProfPlanningClientView({
                                   rn.startsWith("session-")));
                             if (!isVirtualSession) {
                               return (
-                                <div className="w-full bg-slate-100 text-navy/80 border border-navy/10 font-bold text-xs py-3 px-3 rounded-xl text-center">
-                                  📍 Séance en présentiel — {roomObj?.name || rn}
+                                <div className="w-full space-y-2">
+                                  <div className="w-full bg-slate-100 text-navy/80 border border-navy/10 font-bold text-[11px] py-2 px-3 rounded-xl text-center">
+                                    📍 Présentiel — {roomObj?.name || rn}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenPresentielRollCall(sess)}
+                                    className="w-full bg-turquoise hover:bg-turquoise/90 text-white font-bold text-xs py-2.5 px-3 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+                                  >
+                                    <CheckCircle2 className="w-4 h-4" />
+                                    Faire l&apos;appel &amp; Valider
+                                  </button>
                                 </div>
                               );
                             }
@@ -1901,6 +2001,158 @@ export default function ProfPlanningClientView({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Feuille d'appel — Séance en présentiel */}
+      {presentielModalSession && (
+        <div className="fixed inset-0 z-50 bg-navy/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-xl w-full shadow-2xl border border-navy/10 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="p-6 border-b border-navy/5 flex items-start justify-between gap-4">
+              <div>
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-turquoise mb-1">
+                  Feuille d&apos;appel — Présentiel
+                </div>
+                <h3 className="text-lg font-extrabold text-navy">
+                  {presentielModalSession.title}
+                </h3>
+                <p className="text-xs text-navy/55 font-medium mt-0.5">
+                  {presentielModalSession.subject?.name || "Matière"} •{" "}
+                  {(presentielModalSession as any).classGroup?.name ||
+                    presentielModalSession.className ||
+                    "Classe"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPresentielModalSession(null)}
+                className="p-2 rounded-xl text-navy/40 hover:text-navy hover:bg-navy/5 cursor-pointer"
+                aria-label="Fermer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 max-h-[60vh] overflow-y-auto">
+              <div className="bg-teal-50/70 border border-turquoise/25 rounded-2xl px-4 py-3 text-xs text-teal-dark font-medium flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-turquoise shrink-0" />
+                <span>
+                  En validant l&apos;appel, votre présence enseignant est automatiquement enregistrée
+                  comme <strong>Présent</strong>.
+                </span>
+              </div>
+
+              {loadingPresentielRoster ? (
+                <div className="py-10 flex items-center justify-center gap-2 text-sm text-navy/50 font-medium">
+                  <Loader2 className="w-4 h-4 animate-spin text-turquoise" />
+                  Chargement des élèves inscrits...
+                </div>
+              ) : presentielRoster.length === 0 ? (
+                <div className="py-8 text-center bg-slate-50 border border-dashed border-navy/15 rounded-2xl px-4">
+                  <p className="text-sm font-bold text-navy/70">
+                    Aucun élève inscrit dans ce groupe pour le moment.
+                  </p>
+                  <p className="text-xs text-navy/45 mt-1">
+                    Vous pouvez tout de même valider pour enregistrer votre présence.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {presentielRoster.map((student) => (
+                    <div
+                      key={student.studentId}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-2xl border border-navy/10 bg-white"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-navy truncate">
+                          {student.firstName} {student.lastName}
+                        </div>
+                        <div className="text-[11px] text-navy/45 font-medium">
+                          {student.alreadyMarked ? "Déjà pointé" : "En attente d'appel"}
+                          {student.pseudo ? ` • @${student.pseudo}` : ""}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {(
+                          [
+                            { code: "PRESENT", label: "P", title: "Présent", active: "bg-emerald-600 text-white border-emerald-600" },
+                            { code: "RETARD", label: "R", title: "Retard", active: "bg-amber-500 text-white border-amber-500" },
+                            { code: "ABSENT", label: "A", title: "Absent", active: "bg-rose-600 text-white border-rose-600" },
+                            { code: "EXCUSE", label: "E", title: "Excusé", active: "bg-slate-600 text-white border-slate-600" },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.code}
+                            type="button"
+                            title={opt.title}
+                            onClick={() => handleSetPresentielStatus(student.studentId, opt.code)}
+                            className={`w-8 h-8 rounded-lg text-xs font-extrabold border transition-all cursor-pointer ${
+                              student.status === opt.code
+                                ? opt.active
+                                : "bg-slate-50 text-navy/60 border-navy/10 hover:bg-slate-100"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {presentielModalSession.status !== "ENDED" && (
+                <label className="flex items-center gap-2.5 text-xs font-bold text-navy/80 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={presentielMarkEnded}
+                    onChange={(e) => setPresentielMarkEnded(e.target.checked)}
+                    className="w-4 h-4 accent-turquoise rounded"
+                  />
+                  Marquer cette séance comme Terminée après validation
+                </label>
+              )}
+
+              {presentielError && (
+                <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold px-3.5 py-2.5 rounded-xl">
+                  {presentielError}
+                </div>
+              )}
+              {presentielSuccess && (
+                <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold px-3.5 py-2.5 rounded-xl">
+                  {presentielSuccess}
+                </div>
+              )}
+            </div>
+
+            <div className="p-5 bg-slate-50/70 border-t border-navy/5 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setPresentielModalSession(null)}
+                className="px-4 py-2.5 rounded-xl text-xs font-bold text-navy/60 hover:text-navy cursor-pointer"
+              >
+                Fermer
+              </button>
+              <button
+                type="button"
+                disabled={loadingPresentielRoster || savingPresentiel}
+                onClick={handleSavePresentielRollCall}
+                className="bg-turquoise hover:bg-turquoise/90 disabled:opacity-50 text-white font-bold text-xs px-5 py-2.5 rounded-xl shadow-md shadow-turquoise/20 transition-all flex items-center gap-2 cursor-pointer"
+              >
+                {savingPresentiel ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Validation...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" />
+                    Valider l&apos;appel
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

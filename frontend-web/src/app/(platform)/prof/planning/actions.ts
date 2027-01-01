@@ -357,3 +357,147 @@ export async function fetchTeacherLiveSessionsAction() {
     ),
   };
 }
+
+export type AttendanceStatusValue = "PRESENT" | "RETARD" | "ABSENT" | "EXCUSE";
+
+export async function fetchPresentielRosterAction(
+  sessionId: string,
+  classGroupId?: string | null
+): Promise<{
+  success: boolean;
+  data: Array<{
+    studentId: string;
+    firstName: string;
+    lastName: string;
+    pseudo?: string;
+    status: AttendanceStatusValue;
+    alreadyMarked: boolean;
+  }>;
+  error?: string;
+}> {
+  const token = await getAuthToken();
+  try {
+    const [attRaw, enrollmentsRaw, usersRaw] = await Promise.all([
+      gatewayFetch<any>(`/scolarite/sessions/${encodeURIComponent(sessionId)}/attendance`, {
+        token,
+      }).catch(() => []),
+      classGroupId
+        ? gatewayFetch<any[]>("/enrollments", { token }).catch(() => [])
+        : Promise.resolve([]),
+      gatewayFetch<any[]>("/users?role=ETUDIANT", { token }).catch(() => []),
+    ]);
+
+    const attList = Array.isArray(attRaw) ? attRaw : attRaw?.attendances || attRaw?.items || [];
+    const usersList = Array.isArray(usersRaw) ? usersRaw : [];
+    const userMap = new Map<string, any>();
+    for (const u of usersList) {
+      if (u?.id) userMap.set(u.id, u);
+    }
+
+    const rosterMap = new Map<
+      string,
+      {
+        studentId: string;
+        firstName: string;
+        lastName: string;
+        pseudo?: string;
+        status: AttendanceStatusValue;
+        alreadyMarked: boolean;
+      }
+    >();
+
+    // 1. Élèves inscrits au groupe de classe
+    if (classGroupId && Array.isArray(enrollmentsRaw)) {
+      for (const enr of enrollmentsRaw) {
+        if (enr?.classGroupId !== classGroupId || !enr?.studentId) continue;
+        const u = userMap.get(enr.studentId) || enr.student;
+        if (!u || (u.role && u.role !== "ETUDIANT")) continue;
+        rosterMap.set(enr.studentId, {
+          studentId: enr.studentId,
+          firstName: u.firstName || "Élève",
+          lastName: u.lastName || "",
+          pseudo: u.pseudo,
+          status: "PRESENT",
+          alreadyMarked: false,
+        });
+      }
+    }
+
+    // 2. Présences déjà enregistrées pour cette séance (élèves uniquement)
+    for (const a of attList) {
+      const sid = a?.studentId;
+      if (!sid) continue;
+      const u = a.student || userMap.get(sid);
+      if (u?.role && u.role !== "ETUDIANT") continue;
+      const rawStatus = String(a.status || "PRESENT").toUpperCase();
+      const status: AttendanceStatusValue =
+        rawStatus === "RETARD" || rawStatus === "ABSENT" || rawStatus === "EXCUSE"
+          ? rawStatus
+          : "PRESENT";
+      const existing = rosterMap.get(sid);
+      rosterMap.set(sid, {
+        studentId: sid,
+        firstName: existing?.firstName || u?.firstName || "Élève",
+        lastName: existing?.lastName || u?.lastName || "",
+        pseudo: existing?.pseudo || u?.pseudo,
+        status,
+        alreadyMarked: true,
+      });
+    }
+
+    return {
+      success: true,
+      data: Array.from(rosterMap.values()).sort((a, b) =>
+        `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, "fr")
+      ),
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      data: [],
+      error: err?.message || "Impossible de charger la liste des élèves.",
+    };
+  }
+}
+
+export async function savePresentielAttendanceAction(formData: {
+  sessionId: string;
+  records: Array<{ studentId: string; status: AttendanceStatusValue }>;
+  markEnded?: boolean;
+}) {
+  const token = await getAuthToken();
+  const profile = await getCurrentUserProfile();
+  try {
+    await gatewayFetch(`/scolarite/sessions/${encodeURIComponent(formData.sessionId)}/attendance`, {
+      method: "POST",
+      token,
+      body: JSON.stringify({
+        records: formData.records,
+        actorId: profile?.id,
+      }),
+    });
+
+    if (formData.markEnded) {
+      await gatewayFetch(`/scolarite/sessions/${encodeURIComponent(formData.sessionId)}`, {
+        method: "PATCH",
+        token,
+        body: JSON.stringify({
+          status: "ENDED",
+          actorId: profile?.id,
+        }),
+      });
+    }
+
+    revalidatePath("/prof/planning");
+    revalidatePath("/admin/presences");
+    revalidatePath("/vie-scolaire/presences");
+    revalidatePath("/admin/planning");
+    revalidatePath("/etudiant/planning");
+    return { success: true, error: undefined as string | undefined };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: (err?.message || "Impossible d'enregistrer l'appel.") as string | undefined,
+    };
+  }
+}
