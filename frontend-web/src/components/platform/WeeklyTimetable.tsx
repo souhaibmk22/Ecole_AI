@@ -1064,6 +1064,24 @@ export default function WeeklyTimetable({
               {/* Action Élève / Parent */}
               {(role === "ETUDIANT" || role === "PARENT") && (
                 <>
+                  {selectedSessionDetail.status === "SCHEDULED" && (() => {
+                    const roomObj = (selectedSessionDetail as any).room;
+                    const rn = selectedSessionDetail.roomName || "";
+                    const isVirtual =
+                      Boolean(roomObj?.isVirtual) ||
+                      (!roomObj &&
+                        (!rn ||
+                          rn.startsWith("ecole-ai-") ||
+                          rn.startsWith("cours-") ||
+                          rn.startsWith("session-")));
+                    return (
+                      <div className="flex-1 bg-blue-50 text-sky-900 border border-blue-200 font-bold text-xs py-3 px-4 rounded-xl text-center">
+                        {isVirtual
+                          ? "💻 Classe virtuelle — Le bouton « Rejoindre » apparaîtra dès que le professeur démarre le direct."
+                          : `📍 Séance en présentiel — ${roomObj?.name || rn}`}
+                      </div>
+                    );
+                  })()}
                   {selectedSessionDetail.status === "LIVE" && onJoinSession && (
                     <button
                       type="button"

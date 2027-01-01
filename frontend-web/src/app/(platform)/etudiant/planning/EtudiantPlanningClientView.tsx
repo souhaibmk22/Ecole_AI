@@ -351,20 +351,6 @@ export default function EtudiantPlanningClientView({
       {/* TAB 1 : EMPLOI DU TEMPS & DIRECTS */}
       {!joinedSession && activeTab === "schedule" && (
         <div className="space-y-6">
-          {/* GRILLE HEBDOMADAIRE OFFICIELLE FIGMA */}
-          <WeeklyTimetable
-            title="Mon emploi du temps"
-            subtitle="Consultez votre semaine de cours et rejoignez vos classes en direct"
-            sessions={sessions}
-            role="ETUDIANT"
-            isEditable={false}
-            onJoinSession={(sess) => {
-              setJoinedSession(sess);
-              markStudentAutoPresentAction(sess.id).catch(() => {});
-            }}
-            onWatchReplay={(sess) => setSelectedReplaySession(sess)}
-          />
-
           {/* VUE COMPLÉMENTAIRE : DIRECTS EN COURS OU À VENIR */}
           {sessions.length > 0 && (
             <div className="pt-4 space-y-4">
@@ -479,6 +465,21 @@ export default function EtudiantPlanningClientView({
             </div>
           </div>
         )}
+
+          {/* GRILLE HEBDOMADAIRE OFFICIELLE FIGMA */}
+          <WeeklyTimetable
+            title="Mon emploi du temps"
+            subtitle="Consultez votre semaine de cours et rejoignez vos classes en direct"
+            sessions={sessions}
+            role="ETUDIANT"
+            isEditable={false}
+            onJoinSession={(sess) => {
+              setJoinedSession(sess);
+              markStudentAutoPresentAction(sess.id).catch(() => {});
+            }}
+            onWatchReplay={(sess) => setSelectedReplaySession(sess)}
+          />
+
       </div>
     )}
 
