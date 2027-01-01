@@ -882,6 +882,13 @@ export class ScolariteService implements OnModuleInit, OnModuleDestroy {
               },
             });
           }
+          await this.prisma.liveSession.update({
+            where: { id: dto.sessionId },
+            data: {
+              teacherPresence: AttendanceStatus.PRESENT,
+              teacherPresenceNote: 'Présence automatique (appel des élèves validé)',
+            },
+          });
         }
       }
     } catch {
@@ -1336,7 +1343,7 @@ export class ScolariteService implements OnModuleInit, OnModuleDestroy {
         };
       }
 
-      const where: any = {};
+      const where: any = { student: { role: 'ETUDIANT' } };
       if (filters.studentId) {
         where.studentId = filters.studentId;
       } else if (filters.parentId) {
