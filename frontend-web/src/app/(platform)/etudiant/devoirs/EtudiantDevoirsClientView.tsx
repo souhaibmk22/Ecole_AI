@@ -84,6 +84,8 @@ interface EtudiantDevoirsClientViewProps {
   hasClass: boolean;
   classSubjects?: { id: string; name: string }[];
   initialSubjectFilter?: string;
+  packExhausted?: boolean;
+  packEndedAt?: string | null;
 }
 
 export default function EtudiantDevoirsClientView({
@@ -92,6 +94,8 @@ export default function EtudiantDevoirsClientView({
   hasClass,
   classSubjects = [],
   initialSubjectFilter = "all",
+  packExhausted = false,
+  packEndedAt = null,
 }: EtudiantDevoirsClientViewProps) {
   const searchParams = useSearchParams();
   const urlSubject = searchParams.get("subject");
@@ -605,11 +609,24 @@ export default function EtudiantDevoirsClientView({
             const mySub = assign.mySubmission;
             const isSubmitted = !!mySub && !!mySub.fileUrl;
             const isGraded = mySub?.grade !== null && mySub?.grade !== undefined;
+            const isLockedAfterPackEnd =
+              packExhausted &&
+              !isSubmitted &&
+              !isGraded &&
+              Boolean(
+                packEndedAt &&
+                  assign.createdAt &&
+                  new Date(assign.createdAt).getTime() > new Date(packEndedAt).getTime()
+              );
 
             return (
               <div
                 key={assign.id}
-                className="bg-white rounded-3xl p-6 border border-navy/10 shadow-sm hover:shadow-md transition-all flex flex-col justify-between space-y-5"
+                className={`rounded-3xl p-6 border shadow-sm transition-all flex flex-col justify-between space-y-5 ${
+                  isLockedAfterPackEnd
+                    ? "bg-slate-50/90 border-amber-200 opacity-90"
+                    : "bg-white border-navy/10 hover:shadow-md"
+                }`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3">
@@ -746,7 +763,15 @@ export default function EtudiantDevoirsClientView({
 
                 {/* Boutons d'actions */}
                 <div className="pt-4 border-t border-navy/5 space-y-2">
-                  {assign.assignmentType === "QCM" || assign.assignmentType === "TRUE_FALSE" ? (
+                  {isLockedAfterPackEnd ? (
+                    <a
+                      href="/etudiant/catalogue"
+                      className="w-full font-bold text-xs py-3 px-3 rounded-2xl transition-all flex items-center justify-center gap-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-center"
+                    >
+                      <Lock className="w-4 h-4 shrink-0" />
+                      <span>Renouvelez votre offre dans le Catalogue</span>
+                    </a>
+                  ) : assign.assignmentType === "QCM" || assign.assignmentType === "TRUE_FALSE" ? (
                     <button
                       type="button"
                       onClick={() => setActiveQuizAssignment(assign)}
