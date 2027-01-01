@@ -1144,25 +1144,43 @@ export default function ProfPlanningClientView({
                         </div>
 
                         <div className="mt-6 pt-4 border-t border-navy/5 flex items-center gap-2">
-                          {isScheduled && (
-                            <button
-                              disabled={startingSessionId === sess.id}
-                              onClick={() => handleStartLive(sess)}
-                              className="w-full bg-orange hover:bg-orange/90 disabled:opacity-75 text-white font-bold text-xs py-3 rounded-xl shadow-md shadow-orange/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                            >
-                              {startingSessionId === sess.id ? (
-                                <>
-                                  <Loader2 className="w-4 h-4 animate-spin text-white" />
-                                  <span>Lancement de la classe...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Play className="w-4 h-4 fill-white" />
-                                  <span>Démarrer le direct</span>
-                                </>
-                              )}
-                            </button>
-                          )}
+                          {isScheduled && (() => {
+                            const roomObj = (sess as any).room;
+                            const rn = sess.roomName || "";
+                            const isVirtualSession =
+                              Boolean(roomObj?.isVirtual) ||
+                              (!roomObj &&
+                                (!rn ||
+                                  rn.startsWith("ecole-ai-") ||
+                                  rn.startsWith("cours-") ||
+                                  rn.startsWith("session-")));
+                            if (!isVirtualSession) {
+                              return (
+                                <div className="w-full bg-slate-100 text-navy/80 border border-navy/10 font-bold text-xs py-3 px-3 rounded-xl text-center">
+                                  📍 Séance en présentiel — {roomObj?.name || rn}
+                                </div>
+                              );
+                            }
+                            return (
+                              <button
+                                disabled={startingSessionId === sess.id}
+                                onClick={() => handleStartLive(sess)}
+                                className="w-full bg-orange hover:bg-orange/90 disabled:opacity-75 text-white font-bold text-xs py-3 rounded-xl shadow-md shadow-orange/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                              >
+                                {startingSessionId === sess.id ? (
+                                  <>
+                                    <Loader2 className="w-4 h-4 animate-spin text-white" />
+                                    <span>Lancement de la classe...</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Play className="w-4 h-4 fill-white" />
+                                    <span>Démarrer le direct</span>
+                                  </>
+                                )}
+                              </button>
+                            );
+                          })()}
 
                           {sess.status === "LIVE" && (
                             <button

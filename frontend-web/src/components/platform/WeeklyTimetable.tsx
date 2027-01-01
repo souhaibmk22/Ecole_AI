@@ -1113,6 +1113,25 @@ export default function WeeklyTimetable({
 
               {/* Action Enseignant */}
               {role === "PROF" && (() => {
+                if (selectedSessionDetail.status === "ENDED") {
+                  return selectedSessionDetail.replayUrl && onWatchReplay ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onWatchReplay(selectedSessionDetail);
+                        setSelectedSessionDetail(null);
+                      }}
+                      className="flex-1 bg-turquoise hover:bg-turquoise/90 text-white font-bold text-xs py-3 rounded-xl shadow-md shadow-turquoise/20 flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Play className="w-4 h-4 fill-white" />
+                      <span>Visionner le replay</span>
+                    </button>
+                  ) : (
+                    <div className="flex-1 bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-xs py-3 px-4 rounded-xl flex items-center justify-center gap-2">
+                      <span>✓ Séance terminée</span>
+                    </div>
+                  );
+                }
                 const roomObj = (selectedSessionDetail as any).room;
                 const rn = selectedSessionDetail.roomName || "";
                 const isVirtualSession =
@@ -1139,7 +1158,7 @@ export default function WeeklyTimetable({
                     className="flex-1 bg-orange hover:bg-orange/90 text-white font-bold text-xs py-3 rounded-xl shadow-md shadow-orange/20 flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Video className="w-4 h-4" />
-                    <span>Démarrer la classe virtuelle</span>
+                    <span>{selectedSessionDetail.status === "LIVE" ? "Reprendre le direct" : "Démarrer la classe virtuelle"}</span>
                   </button>
                 ) : null;
               })()}
