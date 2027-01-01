@@ -1462,12 +1462,20 @@ export class ScolariteService implements OnModuleInit, OnModuleDestroy {
   async createAvailability(dto: {
     teacherId: string;
     dayOfWeek: number;
+    specificDate?: string;
     startTime: string;
     endTime: string;
     mode?: SessionMode;
     note?: string;
   }) {
-    const day = Number(dto.dayOfWeek);
+    let specificDateObj: Date | null = null;
+    if (dto.specificDate) {
+      const parsed = new Date(`${dto.specificDate.slice(0, 10)}T00:00:00.000Z`);
+      if (!Number.isNaN(parsed.getTime())) {
+        specificDateObj = parsed;
+      }
+    }
+    const day = specificDateObj ? specificDateObj.getUTCDay() : Number(dto.dayOfWeek);
     if (!dto.teacherId || Number.isNaN(day) || day < 0 || day > 6) {
       throw new RpcException({ statusCode: 400, message: 'Jour de semaine invalide (0=Dimanche .. 6=Samedi).' });
     }
@@ -1479,7 +1487,9 @@ export class ScolariteService implements OnModuleInit, OnModuleDestroy {
     }
 
     const existingSlots = await this.prisma.teacherAvailability.findMany({
-      where: { teacherId: dto.teacherId, dayOfWeek: day },
+      where: specificDateObj
+        ? { teacherId: dto.teacherId, specificDate: specificDateObj }
+        : { teacherId: dto.teacherId, dayOfWeek: day, specificDate: null },
     });
     const overlap = existingSlots.some(
       (s) => dto.startTime < s.endTime && dto.endTime > s.startTime,
@@ -1487,7 +1497,9 @@ export class ScolariteService implements OnModuleInit, OnModuleDestroy {
     if (overlap) {
       throw new RpcException({
         statusCode: 409,
-        message: 'Ce créneau chevauche une disponibilité déjà enregistrée sur ce jour.',
+        message: specificDateObj
+          ? 'Ce créneau chevauche une disponibilité déjà enregistrée à cette date.'
+          : 'Ce créneau chevauche une disponibilité déjà enregistrée sur ce jour.',
       });
     }
 
@@ -1495,6 +1507,7 @@ export class ScolariteService implements OnModuleInit, OnModuleDestroy {
       data: {
         teacherId: dto.teacherId,
         dayOfWeek: day,
+        specificDate: specificDateObj,
         startTime: dto.startTime,
         endTime: dto.endTime,
         mode: dto.mode || SessionMode.PRESENTIEL,

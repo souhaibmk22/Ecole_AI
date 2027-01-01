@@ -591,14 +591,15 @@ model Submission {
 }
 
 model TeacherAvailability {
-  id        String      @id @default(uuid())
-  teacherId String      @map("teacher_id")
-  dayOfWeek Int         @map("day_of_week") // 0 = Dimanche .. 6 = Samedi (semaine algérienne)
-  startTime String      @map("start_time") // ex: "09:00"
-  endTime   String      @map("end_time")   // ex: "12:00"
-  mode      SessionMode @default(PRESENTIEL)
-  note      String?
-  createdAt DateTime    @default(now()) @map("created_at")
+  id           String      @id @default(uuid())
+  teacherId    String      @map("teacher_id")
+  dayOfWeek    Int         @map("day_of_week") // 0 = Dimanche .. 6 = Samedi (semaine algérienne)
+  specificDate DateTime?   @map("specific_date") // Optionnel : disponibilité ponctuelle à une date précise
+  startTime    String      @map("start_time") // ex: "09:00"
+  endTime      String      @map("end_time")   // ex: "12:00"
+  mode         SessionMode @default(PRESENTIEL)
+  note         String?
+  createdAt    DateTime    @default(now()) @map("created_at")
 
   teacher Profile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
 

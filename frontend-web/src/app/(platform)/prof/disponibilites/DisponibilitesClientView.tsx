@@ -35,6 +35,8 @@ export default function DisponibilitesClientView({
   const [activeTab, setActiveTab] = useState<"availabilities" | "presences">("availabilities");
   const [period, setPeriod] = useState("ALL");
   const [dayOfWeek, setDayOfWeek] = useState(0);
+  const [slotType, setSlotType] = useState<"RECURRING" | "DATE">("RECURRING");
+  const [specificDate, setSpecificDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [startTime, setStartTime] = useState("09:00");
   const [endTime, setEndTime] = useState("11:00");
   const [mode, setMode] = useState("PRESENTIEL");
@@ -44,7 +46,14 @@ export default function DisponibilitesClientView({
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    const res = await createAvailabilityAction({ dayOfWeek, startTime, endTime, mode, note });
+    const res = await createAvailabilityAction({
+      dayOfWeek,
+      specificDate: slotType === "DATE" ? specificDate : undefined,
+      startTime,
+      endTime,
+      mode,
+      note,
+    });
     setSaving(false);
     if (res.success && res.data) {
       setSlots((prev) => [...prev, res.data]);
@@ -138,20 +147,55 @@ export default function DisponibilitesClientView({
       {/* Formulaire d'ajout */}
       <form
         onSubmit={handleAdd}
-        className="bg-white rounded-3xl p-6 border border-navy/10 shadow-sm grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
+        className="bg-white rounded-3xl p-6 border border-navy/10 shadow-sm space-y-4"
       >
-        <div>
-          <label className="block text-[10px] font-black uppercase text-navy/60 mb-1">Jour</label>
-          <select
-            value={dayOfWeek}
-            onChange={(e) => setDayOfWeek(Number(e.target.value))}
-            className="w-full px-3 py-2.5 bg-slate-50 border border-navy/15 rounded-xl text-xs font-bold text-navy"
+        <div className="inline-flex bg-slate-100 p-1 rounded-xl gap-1">
+          <button
+            type="button"
+            onClick={() => setSlotType("RECURRING")}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-black cursor-pointer transition-all ${
+              slotType === "RECURRING" ? "bg-white text-navy shadow-xs" : "text-navy/60"
+            }`}
           >
-            {DAYS.map((d) => (
-              <option key={d.value} value={d.value}>{d.label}</option>
-            ))}
-          </select>
+            Chaque semaine (Dim → Sam)
+          </button>
+          <button
+            type="button"
+            onClick={() => setSlotType("DATE")}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-black cursor-pointer transition-all ${
+              slotType === "DATE" ? "bg-white text-navy shadow-xs" : "text-navy/60"
+            }`}
+          >
+            Date précise (ex. 2 jan)
+          </button>
         </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+          {slotType === "RECURRING" ? (
+            <div>
+              <label className="block text-[10px] font-black uppercase text-navy/60 mb-1">Jour</label>
+              <select
+                value={dayOfWeek}
+                onChange={(e) => setDayOfWeek(Number(e.target.value))}
+                className="w-full px-3 py-2.5 bg-slate-50 border border-navy/15 rounded-xl text-xs font-bold text-navy"
+              >
+                {DAYS.map((d) => (
+                  <option key={d.value} value={d.value}>{d.label}</option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-[10px] font-black uppercase text-navy/60 mb-1">Date précise</label>
+              <input
+                type="date"
+                required
+                value={specificDate}
+                onChange={(e) => setSpecificDate(e.target.value)}
+                className="w-full px-3 py-2.5 bg-slate-50 border border-navy/15 rounded-xl text-xs font-bold text-navy"
+              />
+            </div>
+          )}
         <div>
           <label className="block text-[10px] font-black uppercase text-navy/60 mb-1">Début</label>
           <input
@@ -192,6 +236,7 @@ export default function DisponibilitesClientView({
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
           <span>Ajouter</span>
         </button>
+        </div>
       </form>
 
       {/* Liste des créneaux */}
@@ -213,10 +258,32 @@ export default function DisponibilitesClientView({
                 className="flex items-center justify-between bg-slate-50 border border-navy/10 rounded-2xl px-4 py-3"
               >
                 <div>
-                  <div className="text-xs font-black text-navy">
-                    {dayLabel(s.dayOfWeek)} • {s.startTime} – {s.endTime}
+                  <div className="text-xs font-black text-navy flex flex-wrap items-center gap-2">
+                    {s.specificDate ? (
+                      <>
+                        <span className="px-2 py-0.5 rounded-full bg-teal-50 text-teal-dark border border-teal-200 text-[10px] font-black uppercase">
+                          Date précise
+                        </span>
+                        <span>
+                          {new Date(s.specificDate).toLocaleDateString("fr-DZ", {
+                            weekday: "short",
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="px-2 py-0.5 rounded-full bg-blue-50 text-sky-900 border border-blue-200 text-[10px] font-black uppercase">
+                          Récurrent
+                        </span>
+                        <span>{dayLabel(s.dayOfWeek)}</span>
+                      </>
+                    )}
+                    <span>• {s.startTime} – {s.endTime}</span>
                   </div>
-                  <div className="text-[11px] text-navy/50 font-semibold">
+                  <div className="text-[11px] text-navy/50 font-semibold mt-1">
                     {s.mode || "PRESENTIEL"}{s.note ? ` • ${s.note}` : ""}
                   </div>
                 </div>

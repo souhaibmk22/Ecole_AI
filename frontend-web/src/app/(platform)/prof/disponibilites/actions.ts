@@ -23,6 +23,7 @@ export async function fetchMyAvailabilitiesAction() {
 
 export async function createAvailabilityAction(formData: {
   dayOfWeek: number;
+  specificDate?: string;
   startTime: string;
   endTime: string;
   mode?: string;
@@ -38,6 +39,7 @@ export async function createAvailabilityAction(formData: {
       body: JSON.stringify({
         teacherId: profile.id,
         dayOfWeek: Number(formData.dayOfWeek),
+        specificDate: formData.specificDate || undefined,
         startTime: formData.startTime,
         endTime: formData.endTime,
         mode: formData.mode || "PRESENTIEL",
