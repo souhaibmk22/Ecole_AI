@@ -862,6 +862,18 @@ export class InscriptionService implements OnModuleInit, OnModuleDestroy {
       0,
     );
     const sessionsRemaining = Math.max(0, sessionsTotal - attendedSessionsCount);
+    const packExhausted = sessionsTotal > 0 && sessionsRemaining === 0;
+    let packEndedAt: string | null = null;
+    if (packExhausted && this.prisma.attendance?.findFirst) {
+      const lastAtt = await this.prisma.attendance
+        .findFirst({
+          where: { studentId, status: { in: ['PRESENT', 'RETARD'] } },
+          orderBy: { markedAt: 'desc' },
+          select: { markedAt: true },
+        })
+        .catch(() => null);
+      packEndedAt = lastAtt?.markedAt ? new Date(lastAtt.markedAt).toISOString() : null;
+    }
 
     // Matières réellement autorisées (par unité EnrollmentItem.accessStatus)
     const authorizedSubjectSet = new Set<string>();
@@ -905,6 +917,8 @@ export class InscriptionService implements OnModuleInit, OnModuleDestroy {
       sessionsTotal,
       sessionsAttended: attendedSessionsCount,
       sessionsRemaining,
+      packExhausted,
+      packEndedAt,
       totalAmountDa,
       paidDa,
       remainingDa,

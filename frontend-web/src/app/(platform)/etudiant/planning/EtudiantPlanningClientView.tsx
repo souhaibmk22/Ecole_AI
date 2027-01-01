@@ -358,7 +358,10 @@ export default function EtudiantPlanningClientView({
             sessions={sessions}
             role="ETUDIANT"
             isEditable={false}
-            onJoinSession={(sess) => setJoinedSession(sess)}
+            onJoinSession={(sess) => {
+              setJoinedSession(sess);
+              markStudentAutoPresentAction(sess.id).catch(() => {});
+            }}
             onWatchReplay={(sess) => setSelectedReplaySession(sess)}
           />
 

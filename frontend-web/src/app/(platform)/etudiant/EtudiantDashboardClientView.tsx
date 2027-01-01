@@ -140,6 +140,37 @@ export default function EtudiantDashboardClientView({
         </div>
       )}
 
+      {/* Bandeau renouvellement intelligent si le pack est épuisé (0 séance restante) */}
+      {!isAccessBlocked &&
+        offerSummary &&
+        offerSummary.sessionsTotal > 0 &&
+        offerSummary.sessionsRemaining === 0 && (
+          <div className="bg-amber-50 border-2 border-amber-200 rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-start gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 border border-amber-200">
+                <Lock className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <span className="inline-block text-[10px] font-black uppercase tracking-wider bg-amber-600 text-white px-2.5 py-0.5 rounded-full">
+                  Pack épuisé (0 / {offerSummary.sessionsTotal} séance restante)
+                </span>
+                <h2 className="text-base sm:text-lg font-black text-amber-900">
+                  Votre crédit de séances est arrivé à terme
+                </h2>
+                <p className="text-xs sm:text-sm text-amber-800/90 leading-relaxed max-w-3xl">
+                  Vos anciens cours, devoirs, notes et replays effectués pendant votre abonnement restent consultables en historique. Renouvelez une offre pour accéder aux nouveaux cours, devoirs et directs.
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/etudiant/catalogue"
+              className="inline-flex items-center gap-1.5 px-5 py-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black transition-colors shadow-sm shrink-0"
+            >
+              <span>Renouveler mon offre →</span>
+            </Link>
+          </div>
+        )}
+
       {/* Class Enrollment Banner */}
       <div className="bg-gradient-to-r from-[#1a2e3b] via-[#203a4c] to-[#243f52] text-white rounded-3xl p-6 sm:p-7 shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border border-white/10">
         <div className="flex items-center gap-4">

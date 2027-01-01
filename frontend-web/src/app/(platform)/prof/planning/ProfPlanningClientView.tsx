@@ -40,6 +40,7 @@ import {
   attachReplayUrlAction,
   uploadReplayFileAction,
   fetchTeacherLiveSessionsAction,
+  markStudentAutoPresentAction,
 } from "./actions";
 import { fetchUserMeetingsAction } from "@/app/(platform)/admin/planning/actions";
 
@@ -407,6 +408,9 @@ export default function ProfPlanningClientView({
       }
 
       await updateSessionStatusAction(session.id, "LIVE");
+      if (teacher?.id) {
+        markStudentAutoPresentAction(session.id).catch(() => {});
+      }
       const updated = { ...session, status: "LIVE" as const };
       setActiveLiveSession(updated);
       setSessions((prev) => prev.map((s) => (s.id === session.id ? updated : s)));
