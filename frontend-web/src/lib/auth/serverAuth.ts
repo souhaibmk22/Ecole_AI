@@ -100,9 +100,9 @@ export const getStudentClassInfo = cache(
         const [enrollments, classes] = await Promise.all([
           gatewayFetch<any[]>(`/enrollments?studentId=${encodeURIComponent(studentId)}`, {
             token,
-            timeoutMs: 2500,
+            timeoutMs: 12000,
           }),
-          gatewayFetch<any[]>("/scolarite/classes", { token, timeoutMs: 6000 }),
+          gatewayFetch<any[]>("/scolarite/classes", { token, timeoutMs: 12000 }),
         ]);
 
         const activeEnr = (enrollments || []).find((e) => e.classGroupId) || enrollments?.[0];

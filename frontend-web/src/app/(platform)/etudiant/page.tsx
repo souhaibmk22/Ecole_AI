@@ -22,17 +22,43 @@ export default async function EtudiantDashboard() {
 
   if (!user.id.startsWith("d0000000")) {
     try {
-      const [classInfo, sessions, assignmentsRes, rawSubjects, summaryRes, rawOffers, accessRes, teacherSubjectsRes] = await Promise.all([
+      const [classInfo, sessions, assignmentsRes, rawSubjects, rawOffers, accessRes, teacherSubjectsRes] = await Promise.all([
         getStudentClassInfo(user.id),
-        gatewayFetch<any[]>(`/scolarite/sessions?studentId=${encodeURIComponent(user.id)}`, { token, timeoutMs: 4000 }).catch(() => null),
-        gatewayFetch<any>(`/pedagogie/assignments?studentId=${encodeURIComponent(user.id)}&page=1&limit=20`, { token, timeoutMs: 4000 }).catch(() => null),
-        gatewayFetch<any[]>("/catalogue/subjects", { token, timeoutMs: 4000 }).catch(() => null),
-        fetchStudentOfferSummaryAction(user.id).catch(() => null),
-        gatewayFetch<any[]>("/catalogue/offers", { token, timeoutMs: 4000 }).catch(() => []),
-        gatewayFetch<any>(`/enrollments/student/${encodeURIComponent(user.id)}/access`, { token, timeoutMs: 4000 }).catch(() => null),
-        gatewayFetch<any[]>("/scolarite/teacher-subjects", { token, timeoutMs: 4000 }).catch(() => []),
+        gatewayFetch<any[]>(`/scolarite/sessions?studentId=${encodeURIComponent(user.id)}`, { token, timeoutMs: 12000 }).catch(() => null),
+        gatewayFetch<any>(`/pedagogie/assignments?studentId=${encodeURIComponent(user.id)}&page=1&limit=20`, { token, timeoutMs: 12000 }).catch(() => null),
+        gatewayFetch<any[]>("/catalogue/subjects", { token, timeoutMs: 12000 }).catch(() => null),
+        gatewayFetch<any[]>("/catalogue/offers", { token, timeoutMs: 12000 }).catch(() => []),
+        gatewayFetch<any>(`/enrollments/student/${encodeURIComponent(user.id)}/access`, { token, timeoutMs: 15000 }).catch(() => null),
+        gatewayFetch<any[]>("/scolarite/teacher-subjects", { token, timeoutMs: 12000 }).catch(() => []),
       ]);
-      offerSummary = summaryRes;
+      // Construire offerSummary depuis accessRes (évite un double appel réseau vers Render)
+      if (accessRes && typeof accessRes === "object") {
+        const activeOffers = (Array.isArray(accessRes.enrollments) ? accessRes.enrollments : []).flatMap((enr: any) =>
+          (enr.items || []).map((it: any) => ({
+            enrollmentId: enr.id,
+            reference: enr.reference,
+            title: it.offer?.title || "Offre",
+            sessionsCount: Number(it.offer?.sessionsCount || 0) * Number(it.quantity || 1),
+            status: it.accessStatus || enr.accessStatus,
+          }))
+        );
+        offerSummary = {
+          studentId: accessRes.studentId || user.id,
+          accessGranted: Boolean(accessRes.accessGranted),
+          accessStatus: accessRes.accessStatus || "NON_VALIDE_NON_AUTORISE",
+          canStudentViewFinance: accessRes.canStudentViewFinance !== false,
+          reason: accessRes.reason,
+          sessionsTotal: accessRes.sessionsTotal ?? 0,
+          sessionsAttended: accessRes.sessionsAttended ?? 0,
+          sessionsRemaining: accessRes.sessionsRemaining ?? 0,
+          totalAmountDa: accessRes.totalAmountDa ?? 0,
+          paidDa: accessRes.paidDa ?? 0,
+          remainingDa: accessRes.remainingDa ?? 0,
+          activeOffers,
+        };
+      } else {
+        offerSummary = await fetchStudentOfferSummaryAction(user.id).catch(() => null);
+      }
       if (Array.isArray(rawOffers)) {
         const levelFromClass = (classInfo.className || "").match(/\b(1AP|2AP|3AP|4AP|5AP|1AM|2AM|3AM|4AM|1AS|2AS|3AS|ADULTE)\b/i)?.[1] || "";
         const studentLevel = (user.user_metadata?.levelCode || levelFromClass || "").toUpperCase();
@@ -51,11 +77,11 @@ export default async function EtudiantDashboard() {
         };
       }
 
-      if (Array.isArray(rawSubjects) && rawSubjects.length > 0) {
+      if (Array.isArray(rawSubjects) && rawSubjects.length > 0 && (accessRes || offerSummary)) {
         const authorizedIds: string[] = Array.isArray(accessRes?.authorizedSubjectIds)
           ? accessRes.authorizedSubjectIds
           : [];
-        const isGranted = accessRes?.accessGranted ?? summaryRes?.accessGranted ?? false;
+        const isGranted = accessRes?.accessGranted ?? offerSummary?.accessGranted ?? false;
 
         // Niveau de l'élève : profil -> niveau des matières autorisées -> classe
         const authSubjects = rawSubjects.filter((s) => authorizedIds.includes(s.id));
