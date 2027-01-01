@@ -21,10 +21,12 @@ export default async function EtudiantPresencesPage() {
     try {
       const res = await gatewayFetch<any>(
         `/scolarite/students/${encodeURIComponent(profile.id)}/attendance`,
-        { token, timeoutMs: 4000 }
+        { token, timeoutMs: 12000 }
       );
       if (Array.isArray(res)) {
         records = res;
+      } else if (Array.isArray(res?.records)) {
+        records = res.records;
       } else if (Array.isArray(res?.items)) {
         records = res.items;
       } else if (Array.isArray(res?.history)) {
