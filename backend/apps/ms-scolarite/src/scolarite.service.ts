@@ -691,6 +691,7 @@ export class ScolariteService implements OnModuleInit, OnModuleDestroy {
     startTime?: string;
     endTime?: string;
     isFlippedClassroom?: boolean;
+    replayUrl?: string | null;
     actorId?: string;
   }) {
     const existing = await this.prisma.liveSession.findUnique({ where: { id: dto.id } });
@@ -762,6 +763,8 @@ export class ScolariteService implements OnModuleInit, OnModuleDestroy {
         endTime: endObj,
         isFlippedClassroom:
           dto.isFlippedClassroom !== undefined ? dto.isFlippedClassroom : existing.isFlippedClassroom,
+        replayUrl:
+          dto.replayUrl !== undefined ? (dto.replayUrl?.trim() || null) : existing.replayUrl,
       },
       include: {
         subject: { include: { level: true } },
