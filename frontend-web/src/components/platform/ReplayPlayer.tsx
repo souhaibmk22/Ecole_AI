@@ -33,7 +33,41 @@ const QUALITY_OPTIONS: { id: VideoQuality; label: string; badge?: string; desc: 
   { id: "360p", label: "360p Basse", badge: "Faible connexion", desc: "Ultra-léger pour 3G / ADSL modeste" },
 ];
 
+function getEmbedUrl(rawUrl: string): string | null {
+  if (!rawUrl) return null;
+  try {
+    const u = new URL(rawUrl.trim());
+    const host = u.hostname.replace(/^www\./, "").toLowerCase();
+
+    if (host === "youtu.be") {
+      const id = u.pathname.replace("/", "").trim();
+      return id ? `https://www.youtube.com/embed/${id}?rel=0` : null;
+    }
+
+    if (host === "youtube.com" || host === "m.youtube.com") {
+      if (u.pathname.startsWith("/embed/")) return rawUrl.trim();
+      if (u.pathname.startsWith("/shorts/")) {
+        const id = u.pathname.split("/shorts/")[1]?.split("/")[0];
+        return id ? `https://www.youtube.com/embed/${id}?rel=0` : null;
+      }
+      const v = u.searchParams.get("v");
+      return v ? `https://www.youtube.com/embed/${v}?rel=0` : null;
+    }
+
+    if (host === "drive.google.com") {
+      const match = u.pathname.match(/\/file\/d\/([^/]+)/);
+      if (match?.[1]) {
+        return `https://drive.google.com/file/d/${match[1]}/preview`;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 export default function ReplayPlayer({ src, title }: ReplayPlayerProps) {
+  const embedUrl = getEmbedUrl(src);
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -357,6 +391,20 @@ export default function ReplayPlayer({ src, title }: ReplayPlayerProps) {
   };
 
   const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
+
+  if (embedUrl) {
+    return (
+      <div className="relative w-full aspect-video bg-black rounded-2xl md:rounded-3xl overflow-hidden shadow-2xl border border-white/10">
+        <iframe
+          src={embedUrl}
+          title={title || "Replay vidéo"}
+          className="w-full h-full border-0"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+          allowFullScreen
+        />
+      </div>
+    );
+  }
 
   return (
     <div
