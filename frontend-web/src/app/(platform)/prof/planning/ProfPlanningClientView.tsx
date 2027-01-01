@@ -24,6 +24,7 @@ import {
   Trash2,
   Search,
   Filter,
+  Calendar,
 } from "lucide-react";
 import { LiveSession, SubjectItem, Profile, AdminMeeting } from "@/lib/types";
 import JitsiEmbed, { JitsiEmbedHandle } from "@/components/platform/JitsiEmbed";
@@ -712,18 +713,38 @@ export default function ProfPlanningClientView({
       {/* TABS DE NAVIGATION INTUITIFS */}
       <div className="bg-blue-vlight/80 p-1.5 rounded-2xl border border-navy/5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
         <button
-          onClick={() => handleSelectPlanningTab("courses")}
+          type="button"
+          onClick={() => {
+            handleSelectPlanningTab("courses");
+            setProfViewMode("timetable");
+          }}
           className={`flex-1 py-3 px-5 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2.5 cursor-pointer ${
-            planningTab === "courses"
+            planningTab === "courses" && profViewMode === "timetable"
               ? "bg-white text-navy shadow-md border border-navy/5 ring-1 ring-turquoise/20"
               : "text-navy/60 hover:text-navy hover:bg-white/40"
           }`}
         >
-          <GraduationCap className={`w-4 h-4 ${planningTab === "courses" ? "text-orange" : "text-navy/40"}`} />
-          <span>1. Mes Cours en Direct (Élèves)</span>
+          <Calendar className={`w-4 h-4 ${planningTab === "courses" && profViewMode === "timetable" ? "text-turquoise" : "text-navy/40"}`} />
+          <span>Emploi</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            handleSelectPlanningTab("courses");
+            if (profViewMode === "timetable") setProfViewMode("cards");
+          }}
+          className={`flex-1 py-3 px-5 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2.5 cursor-pointer ${
+            planningTab === "courses" && profViewMode !== "timetable"
+              ? "bg-white text-navy shadow-md border border-navy/5 ring-1 ring-orange/20"
+              : "text-navy/60 hover:text-navy hover:bg-white/40"
+          }`}
+        >
+          <GraduationCap className={`w-4 h-4 ${planningTab === "courses" && profViewMode !== "timetable" ? "text-orange" : "text-navy/40"}`} />
+          <span>Directs</span>
           <span
             className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-              planningTab === "courses" ? "bg-orange/15 text-orange" : "bg-navy/10 text-navy/60"
+              planningTab === "courses" && profViewMode !== "timetable" ? "bg-orange/15 text-orange" : "bg-navy/10 text-navy/60"
             }`}
           >
             {sessions.length}
@@ -734,6 +755,7 @@ export default function ProfPlanningClientView({
         </button>
 
         <button
+          type="button"
           onClick={() => handleSelectPlanningTab("meetings")}
           className={`flex-1 py-3 px-5 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2.5 cursor-pointer ${
             planningTab === "meetings"
@@ -742,7 +764,7 @@ export default function ProfPlanningClientView({
           }`}
         >
           <Shield className={`w-4 h-4 ${planningTab === "meetings" ? "text-purple-300" : "text-purple-600"}`} />
-          <span>2. Visioconférences Direction</span>
+          <span>Direction Directs</span>
           <span
             className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
               planningTab === "meetings" ? "bg-white/20 text-white" : "bg-purple-100 text-purple-800"
@@ -931,18 +953,8 @@ export default function ProfPlanningClientView({
             <div className="space-y-6">
               {/* Sélecteur de vue : Emploi du temps Semaine (Figma) vs Liste des séances */}
               <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-navy/10 shadow-xs">
+                {profViewMode !== "timetable" ? (
                 <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setProfViewMode("timetable")}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
-                      profViewMode === "timetable"
-                        ? "bg-navy text-white shadow-xs"
-                        : "text-navy/60 hover:text-navy"
-                    }`}
-                  >
-                    📅 Emploi du Temps Hebdomadaire
-                  </button>
                   <button
                     type="button"
                     onClick={() => setProfViewMode("cards")}
@@ -952,7 +964,7 @@ export default function ProfPlanningClientView({
                         : "text-navy/60 hover:text-navy"
                     }`}
                   >
-                    📋 Liste des Directs ({sessions.length})
+                    📋 Directs ({sessions.length})
                   </button>
                   <button
                     type="button"
@@ -967,6 +979,12 @@ export default function ProfPlanningClientView({
                     Historique ({pastProfSessions.length})
                   </button>
                 </div>
+                ) : (
+                  <div className="text-xs font-extrabold text-navy/60 px-2 flex items-center gap-1.5">
+                    <Calendar className="w-4 h-4 text-turquoise" />
+                    Emploi du temps hebdomadaire
+                  </div>
+                )}
 
                 <button
                   type="button"
