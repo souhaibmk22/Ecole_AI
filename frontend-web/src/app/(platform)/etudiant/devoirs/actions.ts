@@ -3,36 +3,34 @@
 import { revalidatePath } from "next/cache";
 import { gatewayFetch, resolveStorageUrl } from "@/lib/api";
 import { getAuthToken, getCurrentUserProfile } from "@/lib/auth/serverAuth";
-import { getMockAssignments } from "@/lib/mock/mockData";
 
 async function loadStudentAssignments(): Promise<any[]> {
   const token = await getAuthToken();
   const profile = await getCurrentUserProfile();
   if (profile && !profile.id.startsWith("d0000000")) {
-    try {
-      const res = await gatewayFetch<any>(
-        `/pedagogie/assignments?studentId=${encodeURIComponent(profile.id)}&page=1&limit=50`,
-        { token }
-      );
-      return (res?.items || []).map((a: any) => ({
-        ...a,
-        attachmentUrl: resolveStorageUrl(a.attachmentKey || a.attachmentUrl),
-        solutionUrl: resolveStorageUrl(a.solutionKey || a.solutionUrl),
-        className: a.classGroup?.name || a.subject?.level?.labelFr || a.subject?.levelCode || a.className || "",
-        mySubmission: a.mySubmission
-          ? { ...a.mySubmission, fileUrl: resolveStorageUrl(a.mySubmission.fileKey || a.mySubmission.fileUrl) || "" }
-          : a.submissions?.[0]
-            ? { ...a.submissions[0], fileUrl: resolveStorageUrl(a.submissions[0].fileKey || a.submissions[0].fileUrl) || "" }
-            : null,
-      }));
-    } catch {
-      // fallback
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await gatewayFetch<any>(
+          `/pedagogie/assignments?studentId=${encodeURIComponent(profile.id)}&page=1&limit=50`,
+          { token, timeoutMs: 15000 }
+        );
+        return (res?.items || []).map((a: any) => ({
+          ...a,
+          attachmentUrl: resolveStorageUrl(a.attachmentKey || a.attachmentUrl),
+          solutionUrl: resolveStorageUrl(a.solutionKey || a.solutionUrl),
+          className: a.classGroup?.name || a.subject?.level?.labelFr || a.subject?.levelCode || a.className || "",
+          mySubmission: a.mySubmission
+            ? { ...a.mySubmission, fileUrl: resolveStorageUrl(a.mySubmission.fileKey || a.mySubmission.fileUrl) || "" }
+            : a.submissions?.[0]
+              ? { ...a.submissions[0], fileUrl: resolveStorageUrl(a.submissions[0].fileKey || a.submissions[0].fileUrl) || "" }
+              : null,
+        }));
+      } catch {
+        if (attempt === 1) return [];
+      }
     }
   }
-  return getMockAssignments("ETUDIANT").map((a) => ({
-    ...a,
-    mySubmission: a.submissions && a.submissions.length > 0 ? a.submissions[0] : null,
-  }));
+  return [];
 }
 
 export async function fetchStudentAssignmentsAction(options?: {

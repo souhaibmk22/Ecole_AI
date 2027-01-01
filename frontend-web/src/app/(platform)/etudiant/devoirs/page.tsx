@@ -5,7 +5,9 @@ import { Profile } from "@/lib/types";
 import { getCurrentUserProfile, getStudentClassInfo, getAuthToken } from "@/lib/auth/serverAuth";
 import { getClassSubjectsCached } from "@/lib/cache/metadataCache";
 import { gatewayFetch } from "@/lib/api";
-import { MOCK_USERS, MOCK_ALL_SUBJECTS_LIST, getMockAssignments } from "@/lib/mock/mockData";
+import { MOCK_USERS } from "@/lib/mock/mockData";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Mes Devoirs & Évaluations | Mon École en Live",
@@ -25,10 +27,7 @@ export default async function EtudiantDevoirsPage({
       : (MOCK_USERS.ETUDIANT as Profile);
 
   const { classId } = await getStudentClassInfo(activeProfile.id);
-  let classSubjects = classId ? await getClassSubjectsCached(classId).catch(() => []) : [];
-  if (!classSubjects || classSubjects.length === 0) {
-    classSubjects = MOCK_ALL_SUBJECTS_LIST;
-  }
+  const classSubjects = classId ? await getClassSubjectsCached(classId).catch(() => []) : [];
 
   const [res, token] = await Promise.all([
     fetchStudentAssignmentsAction(),
