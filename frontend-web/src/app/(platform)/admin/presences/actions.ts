@@ -81,3 +81,30 @@ export async function markTeacherPresenceAction(formData: {
     };
   }
 }
+
+export async function saveSessionAttendanceBatchAction(formData: {
+  sessionId: string;
+  records: Array<{ studentId: string; status: "PRESENT" | "RETARD" | "ABSENT" | "EXCUSE"; note?: string }>;
+}) {
+  const token = await getAuthToken();
+  const actor = await getCurrentUserProfile();
+  try {
+    await gatewayFetch(`/scolarite/sessions/${encodeURIComponent(formData.sessionId)}/attendance`, {
+      method: "POST",
+      token,
+      body: JSON.stringify({
+        records: formData.records,
+        actorId: actor?.id,
+      }),
+    });
+    revalidatePath("/admin/presences");
+    revalidatePath("/vie-scolaire/presences");
+    revalidatePath("/admin/planning");
+    return { success: true, error: undefined as string | undefined };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: (err?.message || "Impossible d'enregistrer la feuille d'émargement.") as string | undefined,
+    };
+  }
+}

@@ -26,6 +26,7 @@ import { useDebounce } from "@/hooks/useDebounce";
 import PaginationBar from "@/components/ui/PaginationBar";
 import TeacherUrgentAlertsBanner from "@/components/platform/TeacherUrgentAlertsBanner";
 import ServerAttendanceHistoryPanel from "./ServerAttendanceHistoryPanel";
+import { saveSessionAttendanceBatchAction } from "./actions";
 
 interface PresencesClientViewProps {
   initialSessions: LiveSession[];
@@ -42,7 +43,10 @@ export default function PresencesClientView({
   allTeachers = [],
   allStudents = [],
 }: PresencesClientViewProps) {
-  const [sessions] = useState<LiveSession[]>(initialSessions);
+  const [sessions, setSessions] = useState<LiveSession[]>(initialSessions);
+  const [draftStatuses, setDraftStatuses] = useState<Record<string, "PRESENT" | "RETARD" | "ABSENT">>({});
+  const [savingAttendance, setSavingAttendance] = useState(false);
+  const [attendanceSaveMsg, setAttendanceSaveMsg] = useState<{ ok: boolean; msg: string } | null>(null);
   const [activeView, setActiveView] = useState<"sessions" | "paginated">("sessions");
   const [selectedSessionForDetails, setSelectedSessionForDetails] = useState<LiveSession | null>(null);
   const [selectedReplaySession, setSelectedReplaySession] = useState<LiveSession | null>(null);
@@ -803,45 +807,61 @@ export default function PresencesClientView({
                 return (
                   <>
                     {/* Ligne Enseignant */}
-                    {teacherInfo && (
-                      <div className="p-3.5 rounded-2xl border border-indigo-200 bg-indigo-50/60 flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <div className="w-7 h-7 rounded-xl bg-indigo-600 text-white flex items-center justify-center">
-                            <GraduationCap className="w-4 h-4" />
-                          </div>
-                          <div>
-                            <div className="font-bold text-navy text-xs">
-                              {teacherInfo.firstName} {teacherInfo.lastName}{" "}
-                              <span className="ml-1 text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
-                                Enseignant
-                              </span>
+                    {teacherInfo && (() => {
+                      const currentTStatus =
+                        draftStatuses[teacherInfo.id] ||
+                        (teacherAtt?.status === "PRESENT" || teacherAtt?.status === "RETARD" || teacherAtt?.status === "ABSENT"
+                          ? teacherAtt.status
+                          : undefined);
+                      return (
+                        <div className="p-3.5 rounded-2xl border border-indigo-200 bg-indigo-50/60 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <div className="w-7 h-7 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                              <GraduationCap className="w-4 h-4" />
                             </div>
-                            <div className="text-[10px] text-navy/60 font-medium">
-                              {teacherAtt
-                                ? teacherAtt.status === "PRESENT"
-                                  ? `Présent${(teacherAtt as any).note ? ` • ${(teacherAtt as any).note}` : ""}`
-                                  : teacherAtt.status === "RETARD"
+                            <div>
+                              <div className="font-bold text-navy text-xs">
+                                {teacherInfo.firstName} {teacherInfo.lastName}{" "}
+                                <span className="ml-1 text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
+                                  Enseignant
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-navy/60 font-medium">
+                                {currentTStatus === "PRESENT"
+                                  ? "Présent"
+                                  : currentTStatus === "RETARD"
                                   ? "En retard"
-                                  : "Absent"
-                                : "Non pointé (marqué Présent auto dès validation de l'appel)"}
+                                  : currentTStatus === "ABSENT"
+                                  ? "Absent"
+                                  : "Auto-marqué Présent à la validation des élèves"}
+                              </div>
                             </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {(["PRESENT", "RETARD", "ABSENT"] as const).map((st) => (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() =>
+                                  setDraftStatuses((prev) => ({ ...prev, [teacherInfo.id]: st }))
+                                }
+                                className={`px-2.5 py-1 rounded-lg text-[10px] font-black border cursor-pointer transition-all ${
+                                  currentTStatus === st
+                                    ? st === "PRESENT"
+                                      ? "bg-emerald-600 text-white border-emerald-600"
+                                      : st === "RETARD"
+                                      ? "bg-amber-500 text-white border-amber-500"
+                                      : "bg-red-600 text-white border-red-600"
+                                    : "bg-white text-navy/60 border-navy/15 hover:bg-slate-50"
+                                }`}
+                              >
+                                {st === "PRESENT" ? "P" : st === "RETARD" ? "R" : "A"}
+                              </button>
+                            ))}
                           </div>
                         </div>
-                        {teacherAtt && (
-                          <span
-                            className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
-                              teacherAtt.status === "PRESENT"
-                                ? "bg-emerald-100 text-emerald-700"
-                                : teacherAtt.status === "RETARD"
-                                ? "bg-amber-100 text-amber-700"
-                                : "bg-red-100 text-red-700"
-                            }`}
-                          >
-                            {teacherAtt.status}
-                          </span>
-                        )}
-                      </div>
-                    )}
+                      );
+                    })()}
 
                     {/* Lignes Élèves */}
                     {studentRows.length === 0 ? (
@@ -855,45 +875,53 @@ export default function PresencesClientView({
                             att.student.email
                           : "Élève";
 
-                        const isScheduled = selectedSessionForDetails.status === "SCHEDULED";
-                        const isLive = selectedSessionForDetails.status === "LIVE";
-                        const isPending = att.status === "EN_ATTENTE";
+                        const selectedSt =
+                          draftStatuses[att.studentId] ||
+                          (att.status === "PRESENT" || att.status === "RETARD" || att.status === "ABSENT"
+                            ? att.status
+                            : undefined);
 
-                        let statusBadgeText = "Absent";
-                        let statusBg = "bg-red-50/40 border-red-200";
-                        let iconBg = "bg-red-200 text-red-700";
-                        let icon = <XCircle className="w-4 h-4" />;
-
-                        if (att.present || att.status === "PRESENT") {
-                          statusBadgeText = "Présent";
-                          statusBg = "bg-teal-50/60 border-turquoise/30";
-                          iconBg = "bg-turquoise text-white";
-                          icon = <CheckCircle2 className="w-4 h-4" />;
-                        } else if (att.status === "RETARD") {
-                          statusBadgeText = "En retard";
-                          statusBg = "bg-amber-50/60 border-amber-200";
-                          iconBg = "bg-amber-500 text-white";
-                          icon = <Clock className="w-4 h-4" />;
-                        } else if (isPending || isScheduled) {
-                          statusBadgeText = "Inscrit — En attente d'appel";
-                          statusBg = "bg-blue-50/50 border-sky-200";
-                          iconBg = "bg-sky-100 text-sky-700";
-                          icon = <Clock className="w-4 h-4" />;
-                        } else if (isLive) {
-                          statusBadgeText = "En attente de connexion";
-                          statusBg = "bg-amber-50/50 border-amber-200";
-                          iconBg = "bg-amber-100 text-amber-700";
-                          icon = <Clock className="w-4 h-4" />;
-                        }
+                        const statusBg =
+                          selectedSt === "PRESENT"
+                            ? "bg-teal-50/60 border-turquoise/30"
+                            : selectedSt === "RETARD"
+                            ? "bg-amber-50/60 border-amber-200"
+                            : selectedSt === "ABSENT"
+                            ? "bg-red-50/50 border-red-200"
+                            : "bg-blue-50/40 border-sky-200";
+                        const iconBg =
+                          selectedSt === "PRESENT"
+                            ? "bg-turquoise text-white"
+                            : selectedSt === "RETARD"
+                            ? "bg-amber-500 text-white"
+                            : selectedSt === "ABSENT"
+                            ? "bg-red-500 text-white"
+                            : "bg-sky-100 text-sky-700";
+                        const icon =
+                          selectedSt === "PRESENT" ? (
+                            <CheckCircle2 className="w-4 h-4" />
+                          ) : selectedSt === "ABSENT" ? (
+                            <XCircle className="w-4 h-4" />
+                          ) : (
+                            <Clock className="w-4 h-4" />
+                          );
+                        const statusBadgeText =
+                          selectedSt === "PRESENT"
+                            ? "Présent"
+                            : selectedSt === "RETARD"
+                            ? "En retard"
+                            : selectedSt === "ABSENT"
+                            ? "Absent"
+                            : "Inscrit — En attente d'appel";
 
                         return (
                           <div
                             key={att.studentId}
-                            className={`p-3.5 rounded-2xl border flex items-center justify-between ${statusBg}`}
+                            className={`p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${statusBg}`}
                           >
                             <div className="flex items-center gap-3">
                               <div
-                                className={`w-7 h-7 rounded-xl flex items-center justify-center text-xs font-bold ${iconBg}`}
+                                className={`w-7 h-7 rounded-xl flex items-center justify-center text-xs font-bold shrink-0 ${iconBg}`}
                               >
                                 {icon}
                               </div>
@@ -905,15 +933,28 @@ export default function PresencesClientView({
                               </div>
                             </div>
 
-                            {att.present && att.markedAt && (
-                              <span className="text-[10px] text-teal-dark font-bold font-mono">
-                                Émargé à{" "}
-                                {new Date(att.markedAt).toLocaleTimeString("fr-FR", {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })}
-                              </span>
-                            )}
+                            <div className="flex items-center gap-1 shrink-0">
+                              {(["PRESENT", "RETARD", "ABSENT"] as const).map((st) => (
+                                <button
+                                  key={st}
+                                  type="button"
+                                  onClick={() =>
+                                    setDraftStatuses((prev) => ({ ...prev, [att.studentId]: st }))
+                                  }
+                                  className={`px-2.5 py-1 rounded-lg text-[10px] font-black border cursor-pointer transition-all ${
+                                    selectedSt === st
+                                      ? st === "PRESENT"
+                                        ? "bg-emerald-600 text-white border-emerald-600"
+                                        : st === "RETARD"
+                                        ? "bg-amber-500 text-white border-amber-500"
+                                        : "bg-red-600 text-white border-red-600"
+                                      : "bg-white text-navy/60 border-navy/15 hover:bg-slate-50"
+                                  }`}
+                                >
+                                  {st === "PRESENT" ? "P" : st === "RETARD" ? "R" : "A"}
+                                </button>
+                              ))}
+                            </div>
                           </div>
                         );
                       })
@@ -923,12 +964,87 @@ export default function PresencesClientView({
               })()}
             </div>
 
-            <button
-              onClick={() => setSelectedSessionForDetails(null)}
-              className="w-full bg-navy text-white font-bold text-xs py-3.5 rounded-xl hover:bg-navy/90 transition-colors"
-            >
-              Fermer la feuille d&apos;émargement
-            </button>
+            {attendanceSaveMsg && (
+              <div
+                className={`rounded-xl px-3.5 py-2.5 text-xs font-bold border ${
+                  attendanceSaveMsg.ok
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                    : "bg-red-50 border-red-200 text-red-700"
+                }`}
+              >
+                {attendanceSaveMsg.ok ? "✓ " : "⚠ "}
+                {attendanceSaveMsg.msg}
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <button
+                type="button"
+                disabled={savingAttendance || Object.keys(draftStatuses).length === 0}
+                onClick={async () => {
+                  const records = Object.entries(draftStatuses).map(([studentId, status]) => ({
+                    studentId,
+                    status,
+                  }));
+                  setSavingAttendance(true);
+                  setAttendanceSaveMsg(null);
+                  const res = await saveSessionAttendanceBatchAction({
+                    sessionId: selectedSessionForDetails.id,
+                    records,
+                  });
+                  setSavingAttendance(false);
+                  if (res.success) {
+                    const updatedAtts = [...(selectedSessionForDetails.attendance || [])];
+                    for (const rec of records) {
+                      const idx = updatedAtts.findIndex((a) => a.studentId === rec.studentId);
+                      const rowObj: any = {
+                        id: idx >= 0 ? updatedAtts[idx].id : `att-${rec.studentId}`,
+                        sessionId: selectedSessionForDetails.id,
+                        studentId: rec.studentId,
+                        status: rec.status,
+                        present: rec.status === "PRESENT" || rec.status === "RETARD",
+                        markedAt: new Date().toISOString(),
+                        student:
+                          (idx >= 0 ? updatedAtts[idx].student : null) ||
+                          allStudents.find((s) => s.id === rec.studentId) ||
+                          allTeachers.find((t) => t.id === rec.studentId) ||
+                          null,
+                      };
+                      if (idx >= 0) updatedAtts[idx] = rowObj;
+                      else updatedAtts.push(rowObj);
+                    }
+                    const nextSess = { ...selectedSessionForDetails, attendance: updatedAtts };
+                    setSelectedSessionForDetails(nextSess);
+                    setSessions((prev) =>
+                      prev.map((s) => (s.id === nextSess.id ? nextSess : s))
+                    );
+                    setDraftStatuses({});
+                    setAttendanceSaveMsg({
+                      ok: true,
+                      msg: "Feuille d'émargement enregistrée ! (Prof marqué Présent auto si non précisé.)",
+                    });
+                  } else {
+                    setAttendanceSaveMsg({
+                      ok: false,
+                      msg: res.error || "Erreur lors de l'enregistrement.",
+                    });
+                  }
+                }}
+                className="flex-1 bg-orange hover:bg-orange/90 disabled:opacity-45 text-white font-black text-xs py-3.5 rounded-xl transition-colors cursor-pointer"
+              >
+                {savingAttendance ? "Enregistrement..." : "✓ Valider la feuille d'émargement"}
+              </button>
+              <button
+                onClick={() => {
+                  setSelectedSessionForDetails(null);
+                  setDraftStatuses({});
+                  setAttendanceSaveMsg(null);
+                }}
+                className="px-5 bg-navy text-white font-bold text-xs py-3.5 rounded-xl hover:bg-navy/90 transition-colors cursor-pointer"
+              >
+                Fermer
+              </button>
+            </div>
           </div>
         </div>
       )}
