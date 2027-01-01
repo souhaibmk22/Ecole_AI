@@ -850,6 +850,37 @@ export class ScolariteService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
+    // Auto-émargement de l'enseignant : si l'appel des élèves est validé et que le prof n'est pas encore pointé,
+    // on le marque automatiquement PRÉSENT (un Admin/Vie Scolaire peut toujours le modifier manuellement ensuite).
+    try {
+      const sess = await this.prisma.liveSession.findUnique({
+        where: { id: dto.sessionId },
+        select: { teacherId: true },
+      });
+      if (sess?.teacherId && (dto.records || []).length > 0) {
+        const alreadyIncluded = (dto.records || []).some((r) => r.studentId === sess.teacherId);
+        if (!alreadyIncluded) {
+          const existingTeacherAtt = await this.prisma.attendance.findUnique({
+            where: {
+              sessionId_studentId: { sessionId: dto.sessionId, studentId: sess.teacherId },
+            },
+          });
+          if (!existingTeacherAtt) {
+            await this.prisma.attendance.create({
+              data: {
+                sessionId: dto.sessionId,
+                studentId: sess.teacherId,
+                status: AttendanceStatus.PRESENT,
+                note: 'Présence automatique (appel des élèves validé)',
+              },
+            });
+          }
+        }
+      }
+    } catch {
+      // Non bloquant
+    }
+
     await this.prisma.auditLog.create({
       data: {
         actorId: dto.actorId || null,

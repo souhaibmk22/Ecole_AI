@@ -758,73 +758,169 @@ export default function PresencesClientView({
               </button>
             </div>
 
-            {/* List of Students Attendance */}
+            {/* Enseignant + Liste complète des élèves (pointés + inscrits dans le groupe) */}
             <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
-              {(!selectedSessionForDetails.attendance ||
-                selectedSessionForDetails.attendance.length === 0) ? (
-                <div className="text-center py-6 text-xs text-navy/40">
-                  Aucun élève inscrit pour cette séance.
-                </div>
-              ) : (
-                selectedSessionForDetails.attendance.map((att) => {
-                  const studentName = att.student
-                    ? `${att.student.firstName || ""} ${att.student.lastName || ""}`.trim() ||
-                      att.student.email
-                    : "Élève";
+              {(() => {
+                const existingAtts = Array.isArray(selectedSessionForDetails.attendance)
+                  ? selectedSessionForDetails.attendance
+                  : [];
+                const teacherId = (selectedSessionForDetails as any).teacherId || selectedSessionForDetails.teacher?.id;
+                const teacherAtt = teacherId
+                  ? existingAtts.find((a) => a.studentId === teacherId)
+                  : undefined;
+                const teacherInfo =
+                  selectedSessionForDetails.teacher ||
+                  allTeachers.find((t) => t.id === teacherId);
 
-                  const isScheduled = selectedSessionForDetails.status === "SCHEDULED";
-                  const isLive = selectedSessionForDetails.status === "LIVE";
-
-                  let statusBadgeText = "Absent";
-                  let statusBg = "bg-red-50/40 border-red-200";
-                  let iconBg = "bg-red-200 text-red-700";
-                  let icon = <XCircle className="w-4 h-4" />;
-
-                  if (att.present) {
-                    statusBadgeText = "Présent au direct";
-                    statusBg = "bg-teal-50/60 border-turquoise/30";
-                    iconBg = "bg-turquoise text-white";
-                    icon = <CheckCircle2 className="w-4 h-4" />;
-                  } else if (isScheduled) {
-                    statusBadgeText = "Inscrit — En attente du démarrage";
-                    statusBg = "bg-blue-50/50 border-sky-200";
-                    iconBg = "bg-sky-100 text-sky-700";
-                    icon = <Clock className="w-4 h-4" />;
-                  } else if (isLive) {
-                    statusBadgeText = "En attente de connexion";
-                    statusBg = "bg-amber-50/50 border-amber-200";
-                    iconBg = "bg-amber-100 text-amber-700";
-                    icon = <Clock className="w-4 h-4" />;
+                // Fusionner les élèves déjà émargés + ceux inscrits dans le groupe de la séance
+                const sessClassId = (selectedSessionForDetails as any).classGroupId || selectedSessionForDetails.subject?.classGroupId;
+                const classRoster = sessClassId
+                  ? allStudents.filter((st) => Array.isArray(st.classGroupIds) && st.classGroupIds.includes(sessClassId))
+                  : [];
+                const mergedMap = new Map<string, any>();
+                for (const att of existingAtts) {
+                  if (teacherId && att.studentId === teacherId) continue;
+                  mergedMap.set(att.studentId, att);
+                }
+                for (const st of classRoster) {
+                  if (!mergedMap.has(st.id)) {
+                    mergedMap.set(st.id, {
+                      id: `pending-${st.id}`,
+                      studentId: st.id,
+                      status: "EN_ATTENTE",
+                      present: false,
+                      student: {
+                        id: st.id,
+                        firstName: st.firstName,
+                        lastName: st.lastName,
+                        email: "",
+                      },
+                    });
                   }
+                }
+                const studentRows = Array.from(mergedMap.values());
 
-                  return (
-                    <div
-                      key={att.studentId}
-                      className={`p-3.5 rounded-2xl border flex items-center justify-between ${statusBg}`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div
-                          className={`w-7 h-7 rounded-xl flex items-center justify-center text-xs font-bold ${iconBg}`}
-                        >
-                          {icon}
-                        </div>
-                        <div>
-                          <div className="font-bold text-navy text-xs">{studentName}</div>
-                          <div className="text-[10px] text-navy/60 font-medium">
-                            {statusBadgeText}
+                return (
+                  <>
+                    {/* Ligne Enseignant */}
+                    {teacherInfo && (
+                      <div className="p-3.5 rounded-2xl border border-indigo-200 bg-indigo-50/60 flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <div className="w-7 h-7 rounded-xl bg-indigo-600 text-white flex items-center justify-center">
+                            <GraduationCap className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <div className="font-bold text-navy text-xs">
+                              {teacherInfo.firstName} {teacherInfo.lastName}{" "}
+                              <span className="ml-1 text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
+                                Enseignant
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-navy/60 font-medium">
+                              {teacherAtt
+                                ? teacherAtt.status === "PRESENT"
+                                  ? `Présent${(teacherAtt as any).note ? ` • ${(teacherAtt as any).note}` : ""}`
+                                  : teacherAtt.status === "RETARD"
+                                  ? "En retard"
+                                  : "Absent"
+                                : "Non pointé (marqué Présent auto dès validation de l'appel)"}
+                            </div>
                           </div>
                         </div>
+                        {teacherAtt && (
+                          <span
+                            className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                              teacherAtt.status === "PRESENT"
+                                ? "bg-emerald-100 text-emerald-700"
+                                : teacherAtt.status === "RETARD"
+                                ? "bg-amber-100 text-amber-700"
+                                : "bg-red-100 text-red-700"
+                            }`}
+                          >
+                            {teacherAtt.status}
+                          </span>
+                        )}
                       </div>
+                    )}
 
-                      {att.present && att.markedAt && (
-                        <span className="text-[10px] text-teal-dark font-bold font-mono">
-                          Émargé à {new Date(att.markedAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })
-              )}
+                    {/* Lignes Élèves */}
+                    {studentRows.length === 0 ? (
+                      <div className="text-center py-6 text-xs text-navy/40">
+                        Aucun élève inscrit pour cette séance.
+                      </div>
+                    ) : (
+                      studentRows.map((att) => {
+                        const studentName = att.student
+                          ? `${att.student.firstName || ""} ${att.student.lastName || ""}`.trim() ||
+                            att.student.email
+                          : "Élève";
+
+                        const isScheduled = selectedSessionForDetails.status === "SCHEDULED";
+                        const isLive = selectedSessionForDetails.status === "LIVE";
+                        const isPending = att.status === "EN_ATTENTE";
+
+                        let statusBadgeText = "Absent";
+                        let statusBg = "bg-red-50/40 border-red-200";
+                        let iconBg = "bg-red-200 text-red-700";
+                        let icon = <XCircle className="w-4 h-4" />;
+
+                        if (att.present || att.status === "PRESENT") {
+                          statusBadgeText = "Présent";
+                          statusBg = "bg-teal-50/60 border-turquoise/30";
+                          iconBg = "bg-turquoise text-white";
+                          icon = <CheckCircle2 className="w-4 h-4" />;
+                        } else if (att.status === "RETARD") {
+                          statusBadgeText = "En retard";
+                          statusBg = "bg-amber-50/60 border-amber-200";
+                          iconBg = "bg-amber-500 text-white";
+                          icon = <Clock className="w-4 h-4" />;
+                        } else if (isPending || isScheduled) {
+                          statusBadgeText = "Inscrit — En attente d'appel";
+                          statusBg = "bg-blue-50/50 border-sky-200";
+                          iconBg = "bg-sky-100 text-sky-700";
+                          icon = <Clock className="w-4 h-4" />;
+                        } else if (isLive) {
+                          statusBadgeText = "En attente de connexion";
+                          statusBg = "bg-amber-50/50 border-amber-200";
+                          iconBg = "bg-amber-100 text-amber-700";
+                          icon = <Clock className="w-4 h-4" />;
+                        }
+
+                        return (
+                          <div
+                            key={att.studentId}
+                            className={`p-3.5 rounded-2xl border flex items-center justify-between ${statusBg}`}
+                          >
+                            <div className="flex items-center gap-3">
+                              <div
+                                className={`w-7 h-7 rounded-xl flex items-center justify-center text-xs font-bold ${iconBg}`}
+                              >
+                                {icon}
+                              </div>
+                              <div>
+                                <div className="font-bold text-navy text-xs">{studentName}</div>
+                                <div className="text-[10px] text-navy/60 font-medium">
+                                  {statusBadgeText}
+                                </div>
+                              </div>
+                            </div>
+
+                            {att.present && att.markedAt && (
+                              <span className="text-[10px] text-teal-dark font-bold font-mono">
+                                Émargé à{" "}
+                                {new Date(att.markedAt).toLocaleTimeString("fr-FR", {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </>
+                );
+              })()}
             </div>
 
             <button
