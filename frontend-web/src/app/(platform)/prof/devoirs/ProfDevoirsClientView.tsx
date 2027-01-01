@@ -1265,10 +1265,11 @@ export default function ProfDevoirsClientView({
           {displayedAssignments.map((assign) => {
             const dueDateObj = new Date(assign.dueDate);
             const isPassed = dueDateObj.getTime() < Date.now();
-            const subsCount = assign.submissionsCount || 0;
-            const gradedCount = assign.gradedCount || 0;
+            const subsCount = assign.submissionsCount ?? (assign as any)._count?.submissions ?? 0;
+            const gradedCount = assign.gradedCount ?? 0;
             const unGradedCount = Math.max(0, subsCount - gradedCount);
             const isAllGraded = subsCount > 0 && gradedCount >= subsCount;
+            const isAutoQuiz = Array.isArray((assign as any).questions) && (assign as any).questions.length > 0;
 
             return (
               <div
@@ -1323,8 +1324,17 @@ export default function ProfDevoirsClientView({
                     </div>
                   </div>
 
-                  {/* Badge de statut d'évaluation */}
-                  <div className="mb-3">
+                  {/* Badge de statut d'évaluation + Mode de correction */}
+                  <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border ${
+                        isAutoQuiz
+                          ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                          : "bg-amber-50 text-amber-800 border-amber-200"
+                      }`}
+                    >
+                      {isAutoQuiz ? "🤖 Auto-corrigé (QCM)" : "👨‍🏫 Correction manuelle"}
+                    </span>
                     {unGradedCount > 0 ? (
                       <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange/15 text-orange-dark text-xs font-black border border-orange/30 animate-pulse">
                         <Clock className="w-3.5 h-3.5 text-orange" />
@@ -1860,7 +1870,12 @@ export default function ProfDevoirsClientView({
                 gradingStudents
                   .filter((st) => {
                     const submission = gradingSubmissions.find((s) => s.studentId === st.id);
-                    const isSubmitted = !!submission && !!submission.fileUrl;
+                    const isSubmitted = Boolean(
+                      submission &&
+                        (submission.fileUrl ||
+                          submission.submittedAt ||
+                          (submission.grade !== null && submission.grade !== undefined))
+                    );
                     const isGraded = submission?.grade !== null && submission?.grade !== undefined;
                     if (modalStudentFilter === "to-grade") return isSubmitted && !isGraded;
                     if (modalStudentFilter === "graded") return isGraded;
@@ -1870,8 +1885,17 @@ export default function ProfDevoirsClientView({
                   .map((st) => {
                   const studentName = `${st.firstName || ""} ${st.lastName || ""}`.trim() || st.email;
                   const submission = gradingSubmissions.find((s) => s.studentId === st.id);
-                  const isSubmitted = !!submission && !!submission.fileUrl;
+                  const isSubmitted = Boolean(
+                    submission &&
+                      (submission.fileUrl ||
+                        submission.submittedAt ||
+                        (submission.grade !== null && submission.grade !== undefined))
+                  );
                   const isGraded = submission?.grade !== null && submission?.grade !== undefined;
+                  const isAutoGraded = Boolean(
+                    submission?.feedback &&
+                      String(submission.feedback).toLowerCase().includes("correction automatique")
+                  );
                   const currentInput = gradeInputs[st.id] || { grade: "", feedback: "" };
                   const isSaving = !!savingGrades[st.id];
 
@@ -1892,11 +1916,16 @@ export default function ProfDevoirsClientView({
                         </div>
 
                         {/* Statut du dépôt */}
-                        <div className="flex items-center gap-2">
-                          {isSubmitted ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {isAutoGraded ? (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-black">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600" />
+                              🤖 QCM auto-corrigé
+                            </span>
+                          ) : isSubmitted ? (
                             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal-50 text-teal-dark text-[11px] font-bold">
                               <CheckCircle2 className="w-3.5 h-3.5 text-turquoise" />
-                              Copie rendue
+                              {submission?.fileUrl ? "Copie rendue" : "Rendu (en ligne)"}
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 text-amber-700 text-[11px] font-bold">
@@ -1915,7 +1944,7 @@ export default function ProfDevoirsClientView({
                       </div>
 
                       {/* Fichier rendu par l'élève */}
-                      {isSubmitted && (
+                      {isSubmitted && submission?.fileUrl && (
                         <AttachmentActionCard
                           url={submission.fileUrl}
                           fileName={submission.fileName || "Copie_eleve.pdf"}

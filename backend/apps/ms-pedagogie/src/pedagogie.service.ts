@@ -619,6 +619,21 @@ export class PedagogieService {
 
       const subMap = new Map(mySubs.map((s) => [s.assignmentId, s]));
 
+      const assignmentIds = rawAssignments.map((a) => a.id);
+      const gradedGroups =
+        assignmentIds.length > 0 && typeof this.prisma.submission?.groupBy === 'function'
+          ? await this.prisma.submission
+              .groupBy({
+                by: ['assignmentId'],
+                where: { assignmentId: { in: assignmentIds }, grade: { not: null } },
+                _count: { _all: true },
+              })
+              .catch(() => [])
+          : [];
+      const gradedCountMap = new Map(
+        (gradedGroups as any[]).map((g) => [g.assignmentId, Number(g._count?._all || 0)]),
+      );
+
       const items = rawAssignments.map((a) => {
         const mySub = filters.studentId ? subMap.get(a.id) || null : undefined;
         const hideSolution = Boolean(filters.studentId && !a.solutionPublished);
@@ -637,6 +652,8 @@ export class PedagogieService {
 
         return {
           ...a,
+          submissionsCount: a._count?.submissions ?? 0,
+          gradedCount: gradedCountMap.get(a.id) ?? 0,
           questions: sanitizedQuestions,
           solutionKey: hideSolution ? null : a.solutionKey,
           solutionName: hideSolution ? null : a.solutionName,

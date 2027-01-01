@@ -702,18 +702,33 @@ export default function EtudiantDevoirsClientView({
                     )}
                   </div>
 
-                  {/* Retour & Appréciation du professeur si noté */}
-                  {isGraded && mySub.feedback && (
-                    <div className="mt-4 p-3 bg-teal-50/60 border border-turquoise/20 rounded-2xl space-y-1">
-                      <div className="text-[10px] font-black uppercase tracking-wider text-teal-dark flex items-center gap-1">
-                        <MessageSquare className="w-3 h-3" />
-                        Appréciation de l&apos;enseignant :
+                  {/* Retour & Mode de correction (Auto QCM vs Manuelle Prof) */}
+                  {isGraded && mySub.feedback && (() => {
+                    const isAuto = String(mySub.feedback).toLowerCase().includes("correction automatique");
+                    return (
+                      <div
+                        className={`mt-4 p-3 rounded-2xl space-y-1 border ${
+                          isAuto
+                            ? "bg-indigo-50/70 border-indigo-200/80"
+                            : "bg-teal-50/60 border-turquoise/20"
+                        }`}
+                      >
+                        <div
+                          className={`text-[10px] font-black uppercase tracking-wider flex items-center gap-1 ${
+                            isAuto ? "text-indigo-700" : "text-teal-dark"
+                          }`}
+                        >
+                          <MessageSquare className="w-3 h-3" />
+                          {isAuto
+                            ? "🤖 Correction automatique (QCM) :"
+                            : "👨‍🏫 Corrigé par l'enseignant :"}
+                        </div>
+                        <p className="text-xs text-navy font-medium italic">
+                          « {mySub.feedback} »
+                        </p>
                       </div>
-                      <p className="text-xs text-navy font-medium italic">
-                        « {mySub.feedback} »
-                      </p>
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   {/* Fichier rendu par l'élève */}
                   {isSubmitted && (
